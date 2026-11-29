@@ -3,7 +3,7 @@ import { ownedPrintingsFor } from "@/lib/owned-printings";
 import prisma from "@/lib/prisma";
 import { CARD_TEXT_MAX, isCardImage, jsonBody, parseId } from "@/lib/api";
 import { accessibleDeckByPublicId, currentUser } from "@/lib/auth";
-import { isCommanderCard, singletonCapped } from "@/lib/commander";
+import { copyLimitError, isCommanderCard } from "@/lib/commander";
 
 const MAX_QTY = 999;
 
@@ -60,16 +60,16 @@ export async function PATCH(
   }
 
   // Commander-format rules: the commander stays on the deck board, and a
-  // non-basic can't be set to more than one copy.
+  // non-basic can't be set to more than one copy, or to more than its own
+  // text allows (nine Nazgûl, any number of Relentless Rats).
   if (data.board === "pool" || (data.quantity !== undefined && data.quantity > 1)) {
-    const card = await prisma.poolCard.findFirst({ where: { id: cid, deckId }, select: { name: true, typeLine: true } });
+    const card = await prisma.poolCard.findFirst({ where: { id: cid, deckId }, select: { name: true, typeLine: true, oracleText: true } });
     if (card) {
       if (data.board === "pool" && isCommanderCard(deck, card.name)) {
         return NextResponse.json({ error: "The commander can't leave the deck." }, { status: 409 });
       }
-      if (data.quantity !== undefined && data.quantity > 1 && singletonCapped(deck.format, card.typeLine)) {
-        return NextResponse.json({ error: "Commander decks allow only one copy of a non-basic card." }, { status: 409 });
-      }
+      const tooMany = data.quantity !== undefined ? copyLimitError(deck.format, card, data.quantity) : null;
+      if (tooMany) return NextResponse.json({ error: tooMany }, { status: 409 });
     }
   }
 

@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { asOwned, ownedPrintingsFor } from "@/lib/owned-printings";
 import prisma from "@/lib/prisma";
 import { newPublicId } from "@/lib/deck-id";
-import { singletonCapped } from "@/lib/commander";
+import { copyLimit } from "@/lib/commander";
 import { canBeCommander, fitsIdentity, isBackground } from "@/lib/format";
 import { type TierFields } from "@/lib/limits";
 import { snapshotDeck } from "@/lib/deck-versions";
@@ -315,7 +315,8 @@ async function resolve(names: string[]): Promise<{ found: Map<string, OutCard>; 
 }
 
 /** Add resolved cards to a deck. A card already there (by name) gains copies
- *  and moves to the requested board; singleton formats cap at one. */
+ *  and moves to the requested board; singleton formats cap at one, or at
+ *  what the card's own text allows. */
 async function addCards(deck: { id: number; format: string; userId?: number | null }, items: { card: OutCard; quantity: number; board: Board }[]) {
   const rows = await prisma.poolCard.findMany({ where: { deckId: deck.id }, select: { id: true, name: true, quantity: true } });
   // Cards the player owns go in as the printings they own.
@@ -323,16 +324,17 @@ async function addCards(deck: { id: number; format: string; userId?: number | nu
   const byName = new Map(rows.map((r) => [r.name.toLowerCase(), r]));
   let copies = 0;
   for (const { card, quantity, board } of items) {
-    const capped = singletonCapped(deck.format, card.typeLine);
+    // One copy in commander, unless the card's text allows more (Nazgûl).
+    const limit = copyLimit(deck.format, card.typeLine, card.oracleText);
     const existing = byName.get(card.name.toLowerCase());
     if (existing) {
-      const next = capped ? 1 : existing.quantity + quantity;
+      const next = Math.min(limit, existing.quantity + quantity);
       copies += next - existing.quantity;
       await prisma.poolCard.update({ where: { id: existing.id }, data: { quantity: next, board } });
       existing.quantity = next;
       continue;
     }
-    const n = capped ? 1 : quantity;
+    const n = Math.min(limit, quantity);
     const mine = asOwned({ name: card.name, scryfallId: card.id, imageUri: card.imageUri }, owned);
     const created = await prisma.poolCard.upsert({
       where: { deckId_scryfallId: { deckId: deck.id, scryfallId: mine.scryfallId } },

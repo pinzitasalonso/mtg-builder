@@ -105,9 +105,17 @@ export function Field({ label, children }: { label: string; children: React.Reac
   );
 }
 
-export function ErrorNote({ children }: { children: React.ReactNode }) {
+/** A line saying what went wrong. `onDeck` is for one that sits on the deck
+    page's own ground, which is the deck's colour and always dark: the
+    danger red on a red deck was red on red and couldn't be read ("Sol Ring
+    is already in your deck" looked like nothing had happened). There it is
+    light words in a darker box, whatever the colour behind. */
+export function ErrorNote({ children, onDeck }: { children: React.ReactNode; onDeck?: boolean }) {
+  const look: React.CSSProperties = onDeck
+    ? { color: "#ffe6df", background: "rgba(0,0,0,.3)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.18)" }
+    : { color: "var(--danger)", background: "rgba(194,64,42,.07)", boxShadow: "inset 0 0 0 1px rgba(194,64,42,.25)" };
   return (
-    <div style={{ color: "var(--danger)", fontSize: 13.5, padding: "10px 14px", background: "rgba(194,64,42,.07)", borderRadius: 10, boxShadow: "inset 0 0 0 1px rgba(194,64,42,.25)" }}>
+    <div role="alert" style={{ fontSize: 13.5, padding: "10px 14px", borderRadius: 10, ...look }}>
       {children}
     </div>
   );

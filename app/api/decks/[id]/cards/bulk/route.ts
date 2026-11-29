@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { cleanCardInput } from "@/lib/api";
 import prisma from "@/lib/prisma";
 import { accessibleDeckByPublicId, currentUser } from "@/lib/auth";
-import { singletonCapped } from "@/lib/commander";
+import { copyLimit } from "@/lib/commander";
 import { asOwned, ownedPrintingsFor } from "@/lib/owned-printings";
 
 const MAX_QTY = 999;
@@ -41,6 +41,8 @@ export async function POST(
     (await prisma.poolCard.findMany({ where: { deckId, scryfallId: { in: [...new Set(ids)] } }, select: { scryfallId: true } })).map((r) => r.scryfallId)
   );
   let copies = 0;
+  // Cards with a limit of their own (nine Nazgûl): held to it after the adds.
+  const limited = new Map<string, number>();
   const ops = [];
   for (const raw of list) {
     // Its id, name and a card image (Scryfall's), each no longer than a
@@ -49,10 +51,14 @@ export async function POST(
     if (!clean) continue;
     const c = { ...raw, ...clean };
     const reqQty = Math.min(MAX_QTY, Number.isFinite(c.quantity) && c.quantity > 0 ? Math.floor(c.quantity) : 1);
-    const capped = singletonCapped(deck.format, c.typeLine);
-    const qty = capped ? 1 : reqQty;
+    // One copy in commander, unless the card's own text allows more ("9
+    // Nazgûl" in a decklist came in as one).
+    const limit = copyLimit(deck.format, c.typeLine, c.oracleText);
+    const capped = limit === 1;
+    const qty = Math.min(reqQty, limit);
     copies += capped ? (present.has(c.scryfallId) ? 0 : 1) : qty;
     present.add(c.scryfallId);
+    if (limit > 1 && Number.isFinite(limit)) limited.set(c.scryfallId, limit);
     const colorIdentity = typeof c.colorIdentity === "string" ? c.colorIdentity.toUpperCase().slice(0, 5) : null;
     const legalities =
       c.legalities && typeof c.legalities === "object" && !Array.isArray(c.legalities)
@@ -81,6 +87,10 @@ export async function POST(
     );
   }
   if (ops.length) await prisma.$transaction(ops);
+  // A second import of the same list would take Nazgûl past nine.
+  for (const [scryfallId, limit] of limited) {
+    await prisma.poolCard.updateMany({ where: { deckId, scryfallId, quantity: { gt: limit } }, data: { quantity: limit } });
+  }
   // `added` is rows touched (kept for older clients); `copies` is what the
   // pool actually gained.
   return NextResponse.json({ added: ops.length, copies });

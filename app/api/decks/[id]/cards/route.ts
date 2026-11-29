@@ -4,7 +4,7 @@ import { applyOwnedPrintings, asOwned, ownedPrintingsFor } from "@/lib/owned-pri
 import { jsonWithEtag } from "@/lib/http-cache";
 import prisma from "@/lib/prisma";
 import { accessibleDeckByPublicId, currentUser, viewableDeckByPublicId } from "@/lib/auth";
-import { ensureCommanderCard, singletonCapped } from "@/lib/commander";
+import { copyLimit, ensureCommanderCard } from "@/lib/commander";
 
 const MAX_QTY = 999;
 
@@ -63,11 +63,12 @@ export async function POST(
     body.legalities && typeof body.legalities === "object" && !Array.isArray(body.legalities)
       ? JSON.stringify(body.legalities).slice(0, 4000)
       : null;
-  // Commander is singleton: non-basics never go past one copy.
-  const capped = singletonCapped(deck.format, typeLine);
-  const card = await prisma.poolCard.upsert({
+  // Commander is singleton: a non-basic never goes past one copy, unless its
+  // own text allows more ("A deck can have up to nine cards named Nazgûl").
+  const limit = copyLimit(deck.format, typeLine, oracleText);
+  let card = await prisma.poolCard.upsert({
     where: { deckId_scryfallId: { deckId, scryfallId } },
-    update: capped ? { quantity: 1 } : { quantity: { increment: qty } },
+    update: limit === 1 ? { quantity: 1 } : { quantity: { increment: qty } },
     create: {
       deckId,
       scryfallId,
@@ -78,8 +79,10 @@ export async function POST(
       oracleText: str(oracleText),
       colorIdentity,
       legalities,
-      quantity: capped ? 1 : qty,
+      quantity: Math.min(qty, limit),
     },
   });
+  // Never past the card's own limit: the tenth Nazgûl stays at nine.
+  if (card.quantity > limit) card = await prisma.poolCard.update({ where: { id: card.id }, data: { quantity: limit } });
   return NextResponse.json(card, { status: 201 });
 }

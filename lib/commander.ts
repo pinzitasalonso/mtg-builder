@@ -4,7 +4,7 @@ import { resolveNamed } from "@/lib/scryfall";
 
 // Pure format rules live in lib/format (client-safe); re-exported here so the
 // API routes keep a single import for all commander logic.
-export { isBasicLand, singletonCapped } from "@/lib/format";
+export { copyLimit, copyLimitError, isBasicLand, singletonCapped } from "@/lib/format";
 
 type DeckLike = { id: number; format: string; commander: string | null; userId?: number | null };
 
