@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { jsonRequest, makeUser, params, prisma, signIn, signOut } from "@/test/db";
 import { GET as listDecks, POST as createDeck } from "@/app/api/decks/route";
 import { POST as addCard } from "@/app/api/decks/[id]/cards/route";
+import { PATCH as setCard } from "@/app/api/decks/[id]/cards/[cardId]/route";
+import { POST as importCards } from "@/app/api/decks/[id]/cards/bulk/route";
 import { CARD_TEXT_MAX } from "@/lib/api";
 
 const IMAGE = "https://cards.scryfall.io/normal/front/a/b/sol-ring.jpg";
@@ -91,6 +93,80 @@ describe("POST /api/decks/<id>/cards", () => {
     await addCard(jsonRequest("/x", sol), params({ id: deck.publicId! }));
     const row = await prisma.poolCard.findFirstOrThrow({ where: { deckId: deck.id } });
     expect([row.scryfallId, row.imageUri]).toEqual(["12345678-1234-1234-1234-123456789abc", mine]);
+  });
+});
+
+describe("copies of a card in a commander deck", () => {
+  const img = (n: string) => `https://cards.scryfall.io/normal/front/a/b/${n}.jpg`;
+  const sol = { scryfallId: "sol-ring", name: "Sol Ring", imageUri: img("sol-ring"), typeLine: "Artifact", manaCost: "{1}", oracleText: "{T}: Add {C}{C}." };
+  const nazgul = {
+    scryfallId: "nazgul",
+    name: "Nazgûl",
+    imageUri: img("nazgul"),
+    typeLine: "Creature — Wraith Knight",
+    manaCost: "{2}{B}",
+    oracleText: "Deathtouch\nWhen Nazgûl enters, the Ring tempts you.\nWhenever the Ring tempts you, put a +1/+1 counter on each Wraith you control.\nA deck can have up to nine cards named Nazgûl.",
+  };
+  const rats = {
+    scryfallId: "rats",
+    name: "Relentless Rats",
+    imageUri: img("rats"),
+    typeLine: "Creature — Rat",
+    manaCost: "{1}{B}{B}",
+    oracleText: "Relentless Rats gets +1/+1 for each other creature on the battlefield named Relentless Rats.\nA deck can have any number of cards named Relentless Rats.",
+  };
+  const mountain = { scryfallId: "mountain", name: "Mountain", imageUri: img("mountain"), typeLine: "Basic Land — Mountain", manaCost: "", oracleText: "({T}: Add {R}.)" };
+  async function commanderDeck() {
+    const user = await makeUser();
+    await signIn(user);
+    const deck = await prisma.deck.create({ data: { name: "Nine riders", userId: user.id, format: "commander", publicId: `c-${user.id}-${Math.random().toString(36).slice(2)}` } });
+    return { deck, p: params({ id: deck.publicId! }) };
+  }
+  const counts = async (deckId: number) => Object.fromEntries((await prisma.poolCard.findMany({ where: { deckId } })).map((r) => [r.name, r.quantity]));
+
+  it("adding one by one: Sol Ring stays at one, Nazgûl goes to nine and no further", async () => {
+    const { deck, p } = await commanderDeck();
+    for (let i = 0; i < 2; i++) await addCard(jsonRequest("/x", sol), p);
+    for (let i = 0; i < 11; i++) expect((await addCard(jsonRequest("/x", nazgul), p)).status).toBe(201);
+    for (let i = 0; i < 12; i++) await addCard(jsonRequest("/x", rats), p);
+    await addCard(jsonRequest("/x", { ...mountain, quantity: 30 }), p);
+    expect(await counts(deck.id)).toEqual({ "Sol Ring": 1, "Nazgûl": 9, "Relentless Rats": 12, Mountain: 30 });
+  });
+
+  it("adding several at once is held to the card's limit too", async () => {
+    const { deck, p } = await commanderDeck();
+    await addCard(jsonRequest("/x", { ...nazgul, quantity: 20 }), p);
+    await addCard(jsonRequest("/x", { ...sol, quantity: 4 }), p);
+    expect(await counts(deck.id)).toEqual({ "Nazgûl": 9, "Sol Ring": 1 });
+  });
+
+  it("setting the count: nine Nazgûl, not ten; one Sol Ring, not two", async () => {
+    const { deck, p } = await commanderDeck();
+    await addCard(jsonRequest("/x", nazgul), p);
+    await addCard(jsonRequest("/x", sol), p);
+    await addCard(jsonRequest("/x", rats), p);
+    const row = async (name: string) => (await prisma.poolCard.findFirstOrThrow({ where: { deckId: deck.id, name } })).id;
+    const set = async (name: string, quantity: number) => setCard(jsonRequest("/x", { quantity }, "PATCH"), params({ id: deck.publicId!, cardId: String(await row(name)) }));
+    expect((await set("Nazgûl", 9)).status).toBe(200);
+    const ten = await set("Nazgûl", 10);
+    expect(ten.status).toBe(409);
+    expect(await ten.json()).toEqual({ error: "A deck can have up to 9 cards named Nazgûl." });
+    const two = await set("Sol Ring", 2);
+    expect(two.status).toBe(409);
+    expect(await two.json()).toEqual({ error: "Commander decks allow only one copy of a non-basic card." });
+    expect((await set("Relentless Rats", 35)).status).toBe(200);
+    expect(await counts(deck.id)).toEqual({ "Nazgûl": 9, "Sol Ring": 1, "Relentless Rats": 35 });
+    void p;
+  });
+
+  it("a decklist's \"9 Nazgûl\" comes in as nine, and a second import doesn't make eighteen", async () => {
+    const { deck, p } = await commanderDeck();
+    const list = { board: "deck", cards: [{ ...nazgul, quantity: 9 }, { ...sol, quantity: 4 }, { ...rats, quantity: 25 }, { ...mountain, quantity: 10 }] };
+    const first = await importCards(jsonRequest("/x", list), p);
+    expect(await first.json()).toMatchObject({ copies: 9 + 1 + 25 + 10 });
+    expect(await counts(deck.id)).toEqual({ "Nazgûl": 9, "Sol Ring": 1, "Relentless Rats": 25, Mountain: 10 });
+    await importCards(jsonRequest("/x", list), p);
+    expect(await counts(deck.id)).toEqual({ "Nazgûl": 9, "Sol Ring": 1, "Relentless Rats": 50, Mountain: 20 });
   });
 });
 

@@ -33,6 +33,7 @@ export default function DeckCardSheet({
   owned,
   warning,
   canSetQty,
+  maxQty = Infinity,
   onChanged,
   onClose,
 }: {
@@ -44,8 +45,11 @@ export default function DeckCardSheet({
   owned: OwnedCopy | null;
   /** Legality warnings, joined. */
   warning?: string;
-  /** Whether copies can be changed (playsets, basics in Commander). */
+  /** Whether copies can be changed (playsets; in Commander, basics and the
+      cards whose text allows more, like Nazgûl). */
   canSetQty: boolean;
+  /** The most copies the card may have (nine Nazgûl): + stops there. */
+  maxQty?: number;
   /** Something changed: reload the deck. */
   onChanged: () => void | Promise<void>;
   onClose: () => void;
@@ -184,13 +188,13 @@ export default function DeckCardSheet({
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 4 }}>
                 {canSetQty && !isCommander && (
                   <div style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "var(--bg3)", borderRadius: 999, padding: 4 }}>
-                    <button type="button" onClick={() => act(() => setQuantity(deckId, card.dbId, card.quantity - 1), "Couldn’t change the copies.")} disabled={busy || card.quantity <= 1} aria-label={`One ${card.name} fewer`} style={stepBtn}>
+                    <button type="button" onClick={() => act(() => setQuantity(deckId, card.dbId, card.quantity - 1), "Couldn’t change the copies.")} disabled={busy || card.quantity <= 1} aria-label={`One ${card.name} fewer`} style={{ ...stepBtn, opacity: card.quantity <= 1 ? 0.4 : 1 }}>
                       <Minus size={15} strokeWidth={2.5} />
                     </button>
                     <span style={{ minWidth: 26, textAlign: "center", fontWeight: 800, fontSize: 15, color: "var(--text)" }} aria-live="polite">
                       {card.quantity}
                     </span>
-                    <button type="button" onClick={() => act(() => setQuantity(deckId, card.dbId, card.quantity + 1), "Couldn’t change the copies.")} disabled={busy} aria-label={`One ${card.name} more`} style={stepBtn}>
+                    <button type="button" onClick={() => act(() => setQuantity(deckId, card.dbId, card.quantity + 1), "Couldn’t change the copies.")} disabled={busy || card.quantity >= maxQty} title={card.quantity >= maxQty ? `A deck can have up to ${maxQty}` : undefined} aria-label={`One ${card.name} more`} style={{ ...stepBtn, opacity: card.quantity >= maxQty ? 0.4 : 1 }}>
                       <Plus size={15} strokeWidth={2.5} />
                     </button>
                   </div>

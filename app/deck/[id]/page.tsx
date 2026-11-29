@@ -35,8 +35,8 @@ import { Shapes } from "lucide-react";
 import VersionsModal from "@/components/deck/VersionsModal";
 import { ModalShell, Field, ErrorNote, paperInput, ghostBtn, goldBtn, toolBtn, dangerBtn } from "@/components/deck/ui";
 import { OutCard, resolveNamedDetailed } from "@/lib/scryfall";
-import { PoolEntry, Board, poolByName, resolveAndAdd, moveCard, deleteCard, setQuantity } from "@/lib/pool-client";
-import { canBeCommander, isBackground, singletonCapped } from "@/lib/format";
+import { PoolEntry, Board, copiesHeld, poolByName, resolveAndAdd, moveCard, deleteCard, setQuantity } from "@/lib/pool-client";
+import { canBeCommander, copiesByText, copyLimit, isBackground, singletonCapped } from "@/lib/format";
 import { applyPending, flushQueue, pendingFor } from "@/lib/offline-queue";
 import { cardWarnings } from "@/lib/legality";
 import { getIdentityTheme } from "@/lib/identity-theme";
@@ -622,8 +622,14 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
           let hidden = 0;
           if ((deck?.format ?? "").toLowerCase() === "commander") {
             const poolIds = new Set(pool.map((c) => c.id));
-            const poolNames = new Set(pool.map((c) => c.name.toLowerCase()));
-            filtered = all.filter((c) => !poolIds.has(c.id) && !poolNames.has(c.name.toLowerCase()));
+            const held = copiesHeld(pool);
+            filtered = all.filter((c) => {
+              // A card whose own text allows more copies (Nazgûl, Relentless
+              // Rats) stays offerable until the deck holds that many.
+              const own = copiesByText(c.oracleText);
+              const have = held.get(c.name.toLowerCase()) ?? 0;
+              return own !== null ? have < own : !poolIds.has(c.id) && have === 0;
+            });
             hidden = all.length - filtered.length;
           }
           setSearchResults(filtered);
@@ -667,7 +673,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
     async (card: SearchCard) => {
       // Singleton decks ignore a re-add; elsewhere the server increments the
       // existing row's quantity (another copy for the playset).
-      if (singletonCapped(deck?.format ?? "commander", card.typeLine) && pool.some((c) => c.id === card.id)) return;
+      if (singletonCapped(deck?.format ?? "commander", card.typeLine, card.oracleText) && pool.some((c) => c.id === card.id)) return;
       // A card that didn't go in says so (offline, or the server refused):
       // it used to fail without a word, as an unhandled rejection.
       const res = await fetch(`/api/decks/${deckId}/cards`, {
@@ -699,17 +705,26 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
     // Refuse a duplicate only where the format caps copies: commander and
     // non-basic. Re-adding elsewhere (or a basic in commander) puts another
     // copy on the existing row.
+    // A card whose own text allows more copies (nine Nazgûl, any number of
+    // Relentless Rats) is added again, up to that many.
     const known = poolByName(pool);
-    const existing = known.get(name.toLowerCase());
-    const skip = existing
-      ? singletonCapped(deck?.format ?? "", existing.typeLine)
-      : (deck?.format ?? "").toLowerCase() === "commander";
-    const r = await resolveAndAdd(deckId, name, 1, known, { skipIfExists: skip });
+    const format = deck?.format ?? "";
+    const held = copiesHeld(pool);
+    const full = (c: { name: string; typeLine: string | null; oracleText: string | null }) => (held.get(c.name.toLowerCase()) ?? 0) >= copyLimit(format, c.typeLine, c.oracleText);
+    let limit: { name: string; max: number } | null = null;
+    const r = await resolveAndAdd(deckId, name, 1, known, {
+      skipIfExists: (c) => {
+        if (!full(c)) return false;
+        limit = { name: c.name, max: copyLimit(format, c.typeLine, c.oracleText) };
+        return true;
+      },
+    });
+    const at = limit as { name: string; max: number } | null;
     if (r === "added") {
       setNameInput("");
       await loadPool();
     } else if (r === "exists") {
-      setNameError(`"${name}" is already in your deck.`);
+      setNameError(at && at.max > 1 ? `A deck can have up to ${at.max} cards named ${at.name}, and yours has them.` : `"${name}" is already in your deck.`);
     } else {
       setNameError(r === "notfound" ? "Card not found — check the spelling." : "Couldn't add that card.");
     }
@@ -719,7 +734,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
   // Set the exact copy count of a deck row (the tiles' − / + stepper, shown in
   // formats that allow playsets). The last copy is removed via the ✕, not here.
   async function setCopies(c: PoolCard, next: number) {
-    if (next < 1 || next === c.quantity) return;
+    if (next < 1 || next === c.quantity || next > copyLimit(deck?.format ?? "commander", c.typeLine, c.oracleText)) return;
     if (await setQuantity(deckId, c.dbId, next)) loadPool();
   }
 
@@ -971,7 +986,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
     ) : (
       <div style={deckTileGrid}>
         {cards.map((c) => (
-          <DeckCardTile key={c.dbId} card={c} owned={ownedSet.has(c.name.toLowerCase())} warning={warningOf(c)} removable={canEdit && !isCommander(c)} onOpen={() => openCard(c)} onRemove={() => removeCard(c.dbId)} onQty={!canEdit || isCommander(c) || singletonCapped(deck?.format ?? "commander", c.typeLine) ? undefined : (n) => setCopies(c, n)} />
+          <DeckCardTile key={c.dbId} card={c} owned={ownedSet.has(c.name.toLowerCase())} warning={warningOf(c)} removable={canEdit && !isCommander(c)} onOpen={() => openCard(c)} onRemove={() => removeCard(c.dbId)} onQty={!canEdit || isCommander(c) || singletonCapped(deck?.format ?? "commander", c.typeLine, c.oracleText) ? undefined : (n) => setCopies(c, n)} maxQty={copyLimit(deck?.format ?? "commander", c.typeLine, c.oracleText)} />
         ))}
       </div>
     );
@@ -1615,7 +1630,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                     {nameAdding ? "Adding…" : "Add"}
                   </button>
                 </div>
-                {nameError && <ErrorNote>{nameError}</ErrorNote>}
+                {nameError && <ErrorNote onDeck>{nameError}</ErrorNote>}
               </form>
             ) : (
               <form onSubmit={onSubmitSearch} style={{ display: "flex", gap: 10 }}>
@@ -1634,7 +1649,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
             )}
 
             {searchMode === "scryfall" && searchError && (
-              <div style={{ marginTop: 12 }}>{isLimitMessage(searchError) ? <LimitNotice text={searchError} /> : <ErrorNote>{searchError}</ErrorNote>}</div>
+              <div style={{ marginTop: 12 }}>{isLimitMessage(searchError) ? <LimitNotice text={searchError} /> : <ErrorNote onDeck>{searchError}</ErrorNote>}</div>
             )}
             {searchMode === "scryfall" && !swipeOpen && searchResults.length > 0 && (
               <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 10, fontSize: 13.5, color: "var(--text-muted)" }}>
@@ -2019,7 +2034,8 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
           isCommander={isCommander(sheetCard)}
           owned={ownedCopies.get(sheetCard.name.toLowerCase()) ?? null}
           warning={warningOf(sheetCard)}
-          canSetQty={!singletonCapped(deck?.format ?? "commander", sheetCard.typeLine)}
+          canSetQty={!singletonCapped(deck?.format ?? "commander", sheetCard.typeLine, sheetCard.oracleText)}
+          maxQty={copyLimit(deck?.format ?? "commander", sheetCard.typeLine, sheetCard.oracleText)}
           onChanged={loadPool}
           onClose={() => setSheetId(null)}
         />
@@ -2287,6 +2303,7 @@ function DeckCardTile({
   onOpen,
   onRemove,
   onQty,
+  maxQty = Infinity,
 }: {
   card: PoolCard;
   owned?: boolean;
@@ -2294,9 +2311,12 @@ function DeckCardTile({
   removable: boolean;
   onOpen?: () => void;
   onRemove: () => void;
-  /** Set the copy count — provided only where the format allows playsets
-      (non-commander decks, basics in commander); shows a − / + stepper. */
+  /** Set the copy count — provided only where more than one copy is allowed
+      (non-commander decks; in commander, basics and the cards whose text
+      says so, like Nazgûl); shows a − / + stepper. */
   onQty?: (next: number) => void;
+  /** The most copies the card may have (nine Nazgûl): + stops there. */
+  maxQty?: number;
 }) {
   const [showWarning, setShowWarning] = useState(false);
   // A double-faced card can be turned over to its back.
@@ -2359,7 +2379,13 @@ function DeckCardTile({
             −
           </button>
           <span style={{ color: "#fff", fontSize: 11.5, fontWeight: 700, minWidth: 18, textAlign: "center" }}>×{card.quantity}</span>
-          <button onClick={() => onQty(card.quantity + 1)} title="One copy more" aria-label="One copy more" style={tileQtyBtn}>
+          <button
+            onClick={() => onQty(card.quantity + 1)}
+            disabled={card.quantity >= maxQty}
+            title={card.quantity >= maxQty ? `A deck can have up to ${maxQty}` : "One copy more"}
+            aria-label="One copy more"
+            style={{ ...tileQtyBtn, opacity: card.quantity >= maxQty ? 0.35 : 1, cursor: card.quantity >= maxQty ? "default" : "pointer" }}
+          >
             +
           </button>
         </span>

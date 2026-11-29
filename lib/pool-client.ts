@@ -16,6 +16,14 @@ export interface PoolEntry extends OutCard {
   printingPinned?: boolean;
 }
 
+/** How many copies of each card name the pool holds, over every printing
+    and both boards (lower-cased name → copies). */
+export function copiesHeld(pool: { name: string; quantity: number }[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const c of pool) m.set(c.name.toLowerCase(), (m.get(c.name.toLowerCase()) ?? 0) + c.quantity);
+  return m;
+}
+
 // Build a normalizeCardKey(name) → card map of the current pool. Matching by NAME (not
 // scryfall id) matters: Scryfall's fuzzy lookup may resolve to a different
 // printing's id than the pooled copy, and we want to increment that row.
@@ -255,19 +263,24 @@ export async function resolveAndAdd(
   name: string,
   qty: number,
   known: Map<string, OutCard>,
-  opts?: { skipIfExists?: boolean }
+  /** `skipIfExists`: don't add a card that's already there. Given a function,
+      it is asked about the card itself (the deck page refuses a second Sol
+      Ring in commander, and takes a second Nazgûl). */
+  opts?: { skipIfExists?: boolean | ((card: OutCard) => boolean) }
 ): Promise<"added" | "exists" | "notfound" | "error"> {
+  const skip = (card: OutCard) => (typeof opts?.skipIfExists === "function" ? opts.skipIfExists(card) : !!opts?.skipIfExists);
   try {
     const existing = known.get(normalizeCardKey(name));
     if (existing) {
-      if (opts?.skipIfExists) return "exists";
+      if (skip(existing)) return "exists";
       return (await postCard(deckId, existing, qty)) ? "added" : "error";
     }
     const card = await resolveNamed(name);
     if (!card) return "notfound";
     if (!card.imageUri) return "error";
     // Fuzzy input may resolve to a card already in the deck under its full name.
-    if (opts?.skipIfExists && known.has(normalizeCardKey(card.name))) return "exists";
+    const there = known.get(normalizeCardKey(card.name));
+    if (there && skip(there)) return "exists";
     if (!(await postCard(deckId, card, qty))) return "error";
     known.set(normalizeCardKey(card.name), card);
     return "added";

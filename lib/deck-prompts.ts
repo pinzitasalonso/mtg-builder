@@ -114,7 +114,7 @@ export function buildPrompt(brief: BuildBrief): string {
       const pronoun = named.length > 1 ? "them" : "it";
       lines.push(`- Build around my ${noun} ${bracketed}; put ${pronoun} on the FIRST line as "Commander: ${bracketed}".`);
     }
-    lines.push('- Then one card per line as "{count} [[Exact Card Name]]". Singleton, so the count is 1 for every nonbasic card.');
+    lines.push('- Then one card per line as "{count} [[Exact Card Name]]". Singleton, so the count is 1 for every nonbasic card, unless its own text allows more copies (Relentless Rats, Nazgûl).');
     // Basics were the hole. "One of each except basic lands" told the model
     // what NOT to do and never said what to do instead, so it listed the spells
     // and stopped — no mana base, and a count nowhere near legal.

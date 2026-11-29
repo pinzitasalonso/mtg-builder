@@ -1,7 +1,7 @@
 import prisma from "@/lib/prisma";
 import { newPublicId } from "@/lib/deck-id";
 import { snapshotDeck } from "@/lib/deck-versions";
-import { fitsIdentity, isBasicLand, singletonCapped } from "@/lib/format";
+import { copyLimit, fitsIdentity, isBasicLand } from "@/lib/format";
 import { asOwned, ownedPrintingsFor } from "@/lib/owned-printings";
 import { lookupCollection, normalizeCardKey as key, type CollectionLookup, type OutCard } from "@/lib/scryfall";
 
@@ -276,7 +276,7 @@ export async function applyReplacements(
       continue;
     }
     const mine = asOwned({ ...card, scryfallId: card.id }, owned);
-    const quantity = singletonCapped(ctx.format, card.typeLine) ? 1 : Math.max(1, Math.min(s.out.quantity, s.to.free));
+    const quantity = Math.max(1, Math.min(s.out.quantity, s.to.free, copyLimit(ctx.format, card.typeLine, card.oracleText)));
     made.push({ outId: s.out.id, card: mine, quantity });
   }
   if (!made.length) return { ok: false, error: "None of those cards can go in this deck.", status: 400 };
