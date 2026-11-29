@@ -3,7 +3,7 @@ import { asOwned, ownedPrintingsFor } from "@/lib/owned-printings";
 import prisma from "@/lib/prisma";
 import { newPublicId } from "@/lib/deck-id";
 import { copyLimit } from "@/lib/commander";
-import { canBeCommander, fitsIdentity, isBackground } from "@/lib/format";
+import { canBeCommander, fitsIdentity, isBackground, pairProblem } from "@/lib/format";
 import { type TierFields } from "@/lib/limits";
 import { snapshotDeck } from "@/lib/deck-versions";
 import { lookupCollection, NAMED_GAP_MS, normalizeCardKey, resolveNamedDetailed, SCRYFALL_HEADERS, type OutCard } from "@/lib/scryfall";
@@ -72,7 +72,8 @@ export const ASSISTANT_TOOLS: Anthropic.Tool[] = [
     description:
       "Create a new deck for the player, with cards. Use when they ask you to build, copy, or branch a deck " +
       "(a 'new version' as its own deck). Put the decklist on board 'deck' and extra candidates on 'pool'. " +
-      "For Commander, the commander must be a legendary creature (or a card whose text says it can be your commander), " +
+      "For Commander, the commander must be a legendary creature or Vehicle (or a card whose text says it can be your commander); " +
+      "two commanders (\"A + B\") only when their abilities pair them (Partner on both, Choose a Background with a Background, a Doctor with a Doctor's companion), " +
       "and every card must be inside its colour identity: the tool refuses an invalid commander and leaves out " +
       "off-colour cards. Include the commander in the cards. Returns the new deck's link.",
     input_schema: {
@@ -148,8 +149,8 @@ export const ASSISTANT_TOOLS: Anthropic.Tool[] = [
   {
     name: "set_commander",
     description:
-      "Change the commander of one of the player's Commander decks. The new commander must be a legendary creature, " +
-      "or a card whose text says it can be your commander; for partners pass \"A + B\". A version is saved first. " +
+      "Change the commander of one of the player's Commander decks. The new commander must be a legendary creature or Vehicle, " +
+      "or a card whose text says it can be your commander; for a pair the rules allow (partners, a Background) pass \"A + B\". A version is saved first. " +
       "The new commander goes into the deck, the old one moves to the pool, and the result lists any deck cards " +
       "that fall outside the new colour identity so you can offer to swap them. Only when the player asked.",
     input_schema: {
@@ -322,19 +323,25 @@ async function addCards(deck: { id: number; format: string; userId?: number | nu
   // Cards the player owns go in as the printings they own.
   const owned = deck.userId ? await ownedPrintingsFor(deck.userId, items.map((i) => i.card.name)) : new Map();
   const byName = new Map(rows.map((r) => [r.name.toLowerCase(), r]));
+  // What the deck holds of each card, over all its printings: the limit is
+  // on the card.
+  const held = new Map<string, number>();
+  for (const r of rows) held.set(r.name.toLowerCase(), (held.get(r.name.toLowerCase()) ?? 0) + r.quantity);
   let copies = 0;
   for (const { card, quantity, board } of items) {
-    // One copy in commander, unless the card's text allows more (Nazgûl).
-    const limit = copyLimit(deck.format, card.typeLine, card.oracleText);
-    const existing = byName.get(card.name.toLowerCase());
+    // One copy in commander, unless the card's text allows more (Nazgûl);
+    // four in a sixty-card format. A count is never lowered here.
+    const limit = copyLimit(deck.format, card.typeLine, card.oracleText, card.legalities);
+    const key = card.name.toLowerCase();
+    const n = Math.max(0, Math.min(quantity, limit - (held.get(key) ?? 0)));
+    held.set(key, (held.get(key) ?? 0) + n);
+    const existing = byName.get(key);
     if (existing) {
-      const next = Math.min(limit, existing.quantity + quantity);
-      copies += next - existing.quantity;
-      await prisma.poolCard.update({ where: { id: existing.id }, data: { quantity: next, board } });
-      existing.quantity = next;
+      copies += n;
+      await prisma.poolCard.update({ where: { id: existing.id }, data: { quantity: existing.quantity + n, board } });
+      existing.quantity += n;
       continue;
     }
-    const n = Math.min(limit, quantity);
     const mine = asOwned({ name: card.name, scryfallId: card.id, imageUri: card.imageUri }, owned);
     const created = await prisma.poolCard.upsert({
       where: { deckId_scryfallId: { deckId: deck.id, scryfallId: mine.scryfallId } },
@@ -402,10 +409,14 @@ async function createDeck(user: { id: number } & TierFields, input: Record<strin
       return {
         result:
           `No deck was created: ${bad.map((c) => `${c!.name} is a "${c!.typeLine}"`).join("; ")}, so it can't be a commander. ` +
-          "A commander must be a legendary creature, or a card whose text says it can be your commander. Pick another and call create_deck again.",
+          "A commander must be a legendary creature, a legendary Vehicle, or a card whose text says it can be your commander. Pick another and call create_deck again.",
         isError: true,
       };
     }
+    // Two commanders have to be a pair the rules allow.
+    if (heads.length > 2) return { result: "No deck was created: a deck has one commander, or two that pair (\"A + B\").", isError: true };
+    const pair = heads.length === 2 ? pairProblem(headCards[0]!, headCards[1]!) : null;
+    if (pair) return { result: `No deck was created. ${pair} Pick a legal pair, or one commander, and call create_deck again.`, isError: true };
     identity = headCards.map((c) => c!.colorIdentity ?? "").join("");
   }
 
@@ -533,10 +544,12 @@ async function setCommander(userId: number, input: Record<string, unknown>): Pro
     return {
       result:
         `The commander wasn't changed: ${bad.map((c) => `${c!.name} is a "${c!.typeLine}"`).join("; ")}, so it can't be a commander. ` +
-        "A commander must be a legendary creature, or a card whose text says it can be your commander.",
+        "A commander must be a legendary creature, a legendary Vehicle, or a card whose text says it can be your commander.",
       isError: true,
     };
   }
+  const pair = heads.length === 2 ? pairProblem(cards[0]!, cards[1]!) : null;
+  if (pair) return { result: `The commander wasn't changed. ${pair}`, isError: true };
 
   const snap = await snapshotDeck(deck.id, `Before commander: ${wanted}`.slice(0, 80));
   if (!snap.ok) return { result: `Didn't change the commander: couldn't save a version first (${snap.error})`, isError: true };

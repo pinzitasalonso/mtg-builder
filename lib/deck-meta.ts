@@ -4,6 +4,7 @@
 
 import prisma from "@/lib/prisma";
 import { deckFace } from "@/lib/deck-face";
+import { isCommanderName } from "@/lib/format";
 import type { PublicDeckSummary } from "@/lib/deck-meta-text";
 
 export { deckDescription, formatName, type PublicDeckSummary } from "@/lib/deck-meta-text";
@@ -26,7 +27,7 @@ export async function publicDeckSummary(publicId: string): Promise<PublicDeckSum
   const colors = new Set<string>();
   for (const c of deck.cards) for (const l of c.colorIdentity ?? "") colors.add(l);
   const highlights = deck.cards
-    .filter((c) => !c.typeLine?.includes("Land") && c.name !== deck.commander)
+    .filter((c) => !c.typeLine?.includes("Land") && !isCommanderName(deck.commander, c.name))
     .slice(0, 4)
     .map((c) => c.name);
   // The deck's face, as its tile and its page show it. A commander that

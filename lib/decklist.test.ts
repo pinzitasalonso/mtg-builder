@@ -73,6 +73,15 @@ describe("parseDecklistBoards", () => {
     expect(deck).toEqual([{ name: "Lightning Bolt", qty: 4 }]);
     expect(pool).toEqual([{ name: "Duress", qty: 2 }]);
   });
+  it("a card that starts with a heading's word is a card", () => {
+    // "Commander Eesha" and "Commander Mustard" were read as the Commander
+    // heading, and left out of the deck.
+    const { deck, pool } = parseDecklistBoards("Commander\nCommander Eesha\nDeck\nCommander Mustard\nMain Deck\nSol Ring\nSideboard\nPool Party Vacation\nOther Spells\nOpt");
+    // ("Main Deck" and "Other Spells" are still headings, and so is "Sideboard".)
+    expect(deck.map((e) => e.name)).toEqual(["Commander Eesha", "Commander Mustard", "Sol Ring", "Opt"]);
+    expect(pool.map((e) => e.name)).toEqual(["Pool Party Vacation"]);
+  });
+
   it("keeps one-word card names as cards", () => {
     const { deck } = parseDecklistBoards("Counterspell\nOpt\n1 Commander's Sphere");
     expect(deck.map((e) => e.name)).toEqual(["Counterspell", "Opt", "Commander's Sphere"]);

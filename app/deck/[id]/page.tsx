@@ -36,7 +36,7 @@ import VersionsModal from "@/components/deck/VersionsModal";
 import { ModalShell, Field, ErrorNote, paperInput, ghostBtn, goldBtn, toolBtn, dangerBtn } from "@/components/deck/ui";
 import { OutCard, resolveNamedDetailed } from "@/lib/scryfall";
 import { PoolEntry, Board, copiesHeld, poolByName, resolveAndAdd, moveCard, deleteCard, setQuantity } from "@/lib/pool-client";
-import { canBeCommander, copiesByText, copyLimit, isBackground, singletonCapped } from "@/lib/format";
+import { canBeCommander, copiesByText, copyLimit, isBackground, isCommanderName, pairProblem, singletonCapped } from "@/lib/format";
 import { applyPending, flushQueue, pendingFor } from "@/lib/offline-queue";
 import { cardWarnings } from "@/lib/legality";
 import { getIdentityTheme } from "@/lib/identity-theme";
@@ -387,7 +387,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
   // What's wrong with the commander, if anything: a name Scryfall doesn't know,
   // or a card that can't lead a deck. Null while checking, when it's fine, or
   // when Scryfall didn't answer (a failed lookup is not an invalid commander).
-  const [cmdrProblem, setCmdrProblem] = useState<string | null>(null);
+  const [cmdrProblem, setCmdrProblem] = useState<{ title: string; text: string } | null>(null);
 
   // The signed-in user's owned-card collection (lowercased names). Drives the
   // "owned" badges on pool/deck cards and grounds the AI in what they have.
@@ -557,10 +557,21 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
       rs.forEach((r, i) => {
         if (r.status === "notfound") problems.push(`“${heads[i]}” isn’t a card Scryfall knows`);
         else if (r.status === "ok" && !canBeCommander(r.card.typeLine, r.card.oracleText) && !(heads.length === 2 && isBackground(r.card.typeLine))) {
-          problems.push(`${r.card.name} can’t be a commander: it’s a ${r.card.typeLine}`);
+          problems.push(`${r.card.name} can’t be a commander: it’s ${/^[aeiou]/i.test(r.card.typeLine ?? "") ? "an" : "a"} ${r.card.typeLine ?? "card that can’t lead a deck"}`);
         }
       });
-      setCmdrProblem(problems.length ? problems.join(" · ") : null);
+      // Two commanders have to be a pair the rules allow.
+      const [a, b] = rs;
+      const pair = heads.length === 2 && a?.status === "ok" && b?.status === "ok" ? pairProblem(a.card, b.card) : null;
+      setCmdrProblem(
+        problems.length
+          ? { title: "Not a legal commander.", text: `${problems.join(" · ")}. A commander is a legendary creature, a legendary Vehicle, or a card that says it can be your commander.` }
+          : heads.length > 2
+            ? { title: "Too many commanders.", text: "A deck has one commander, or two that pair." }
+            : pair
+              ? { title: "Not a legal pair.", text: pair }
+              : null
+      );
       const found = rs.filter((r) => r.status === "ok").map((r) => r.card!.colorIdentity ?? "");
       setCmdrIdentity(found.length === heads.length ? found.join("") : null);
     });
@@ -673,7 +684,8 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
     async (card: SearchCard) => {
       // Singleton decks ignore a re-add; elsewhere the server increments the
       // existing row's quantity (another copy for the playset).
-      if (singletonCapped(deck?.format ?? "commander", card.typeLine, card.oracleText) && pool.some((c) => c.id === card.id)) return;
+      // (By name too: another printing of a one-copy card is the same card.)
+      if (singletonCapped(deck?.format ?? "commander", card.typeLine, card.oracleText, card.legalities) && pool.some((c) => c.id === card.id || c.name.toLowerCase() === card.name.toLowerCase())) return;
       // A card that didn't go in says so (offline, or the server refused):
       // it used to fail without a word, as an unhandled rejection.
       const res = await fetch(`/api/decks/${deckId}/cards`, {
@@ -710,12 +722,12 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
     const known = poolByName(pool);
     const format = deck?.format ?? "";
     const held = copiesHeld(pool);
-    const full = (c: { name: string; typeLine: string | null; oracleText: string | null }) => (held.get(c.name.toLowerCase()) ?? 0) >= copyLimit(format, c.typeLine, c.oracleText);
+    const most = (c: { typeLine: string | null; oracleText: string | null; legalities: Record<string, string> | null }) => copyLimit(format, c.typeLine, c.oracleText, c.legalities);
     let limit: { name: string; max: number } | null = null;
     const r = await resolveAndAdd(deckId, name, 1, known, {
       skipIfExists: (c) => {
-        if (!full(c)) return false;
-        limit = { name: c.name, max: copyLimit(format, c.typeLine, c.oracleText) };
+        if ((held.get(c.name.toLowerCase()) ?? 0) < most(c)) return false;
+        limit = { name: c.name, max: most(c) };
         return true;
       },
     });
@@ -734,7 +746,9 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
   // Set the exact copy count of a deck row (the tiles' − / + stepper, shown in
   // formats that allow playsets). The last copy is removed via the ✕, not here.
   async function setCopies(c: PoolCard, next: number) {
-    if (next < 1 || next === c.quantity || next > copyLimit(deck?.format ?? "commander", c.typeLine, c.oracleText)) return;
+    // (Down is always allowed: a deck may hold more than the limit from
+    // before there was one.)
+    if (next < 1 || next === c.quantity || (next > c.quantity && next > roomFor(c))) return;
     if (await setQuantity(deckId, c.dbId, next)) loadPool();
   }
 
@@ -899,10 +913,13 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
   const sheetCard = sheetId === null ? null : pool.find((c) => c.dbId === sheetId) ?? null;
 
   // The auto-included commander (commander decks) can't be removed or reviewed out.
-  const isCommander = (c: PoolCard) =>
-    (deck?.format ?? "").toLowerCase() === "commander" &&
-    !!deck?.commander &&
-    c.name.trim().toLowerCase() === deck.commander.trim().toLowerCase();
+  // The commander, or either of a pair ("A + B").
+  const isCommander = (c: PoolCard) => (deck?.format ?? "").toLowerCase() === "commander" && isCommanderName(deck?.commander, c.name);
+  // How many copies this row may hold: the card's limit in this format, less
+  // the copies the deck holds under its other printings.
+  const held = copiesHeld(pool);
+  const limitFor = (c: PoolCard) => copyLimit(deck?.format ?? "commander", c.typeLine, c.oracleText, c.legalities);
+  const roomFor = (c: PoolCard) => limitFor(c) - ((held.get(c.name.toLowerCase()) ?? 0) - c.quantity);
 
   // Review — triage the pool board: swipe right to promote into the deck, left
   // to drop from the pool. Opens on `startCard` when a pool tile is tapped.
@@ -986,7 +1003,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
     ) : (
       <div style={deckTileGrid}>
         {cards.map((c) => (
-          <DeckCardTile key={c.dbId} card={c} owned={ownedSet.has(c.name.toLowerCase())} warning={warningOf(c)} removable={canEdit && !isCommander(c)} onOpen={() => openCard(c)} onRemove={() => removeCard(c.dbId)} onQty={!canEdit || isCommander(c) || singletonCapped(deck?.format ?? "commander", c.typeLine, c.oracleText) ? undefined : (n) => setCopies(c, n)} maxQty={copyLimit(deck?.format ?? "commander", c.typeLine, c.oracleText)} />
+          <DeckCardTile key={c.dbId} card={c} owned={ownedSet.has(c.name.toLowerCase())} warning={warningOf(c)} removable={canEdit && !isCommander(c)} onOpen={() => openCard(c)} onRemove={() => removeCard(c.dbId)} onQty={!canEdit || isCommander(c) || singletonCapped(deck?.format ?? "commander", c.typeLine, c.oracleText, c.legalities) ? undefined : (n) => setCopies(c, n)} maxQty={roomFor(c)} limitQty={limitFor(c)} />
         ))}
       </div>
     );
@@ -1304,7 +1321,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                 <div role="alert" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, margin: "-12px 0 22px", padding: "10px 14px", borderRadius: 12, background: "rgba(194,64,42,.18)", boxShadow: "inset 0 0 0 1px rgba(255,156,134,.45)", fontSize: 13.5, color: "var(--w-1)", maxWidth: 620 }}>
                   <TriangleAlert size={16} strokeWidth={2.25} color="#ff9c86" style={{ flex: "none" }} />
                   <span style={{ flex: 1, minWidth: 200 }}>
-                    <b>Not a legal commander.</b> {cmdrProblem}. A commander must be a legendary creature, or a card that says it can be your commander.
+                    <b>{cmdrProblem.title}</b> {cmdrProblem.text}
                   </span>
                   {canEdit && (
                     <button type="button" onClick={openSettings} className="id-ghost" style={{ padding: "6px 12px", fontSize: 13 }}>
@@ -1771,10 +1788,11 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
           ) : deckSort === "type" ? (
             <div className={deckView === "list" ? "deck-list-cols" : undefined}>
               {(() => {
-                const commander = deckCards.find(isCommander);
+                // Both of a pair lead the list.
+                const commanders = deckCards.filter(isCommander);
                 const rest = deckCards.filter((c) => !isCommander(c));
                 const sections = [
-                  ...(commander ? [{ t: "Commander", cards: [commander] }] : []),
+                  ...(commanders.length ? [{ t: "Commander", cards: commanders }] : []),
                   ...groupedFor(rest).map((g) => ({ t: g.t, cards: g.cards.filter(matchesDeckFilter) })),
                 ].filter((g) => g.cards.length);
                 return sections.map((g) => (
@@ -2010,7 +2028,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
       {gameCodeOpen && (
         <GameCodeModal
           deckId={deckId}
-          commanderImageUri={deckCards.find((c) => c.name === deck?.commander)?.imageUri ?? null}
+          commanderImageUri={deckCards.find((c) => isCommander(c))?.imageUri ?? null}
           onClose={() => setGameCodeOpen(false)}
         />
       )}
@@ -2034,8 +2052,9 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
           isCommander={isCommander(sheetCard)}
           owned={ownedCopies.get(sheetCard.name.toLowerCase()) ?? null}
           warning={warningOf(sheetCard)}
-          canSetQty={!singletonCapped(deck?.format ?? "commander", sheetCard.typeLine, sheetCard.oracleText)}
-          maxQty={copyLimit(deck?.format ?? "commander", sheetCard.typeLine, sheetCard.oracleText)}
+          canSetQty={!singletonCapped(deck?.format ?? "commander", sheetCard.typeLine, sheetCard.oracleText, sheetCard.legalities)}
+          maxQty={roomFor(sheetCard)}
+          limitQty={limitFor(sheetCard)}
           onChanged={loadPool}
           onClose={() => setSheetId(null)}
         />
@@ -2304,6 +2323,7 @@ function DeckCardTile({
   onRemove,
   onQty,
   maxQty = Infinity,
+  limitQty,
 }: {
   card: PoolCard;
   owned?: boolean;
@@ -2315,8 +2335,11 @@ function DeckCardTile({
       (non-commander decks; in commander, basics and the cards whose text
       says so, like Nazgûl); shows a − / + stepper. */
   onQty?: (next: number) => void;
-  /** The most copies the card may have (nine Nazgûl): + stops there. */
+  /** The most copies this row may have: + stops there. */
   maxQty?: number;
+  /** The card's limit in words (nine Nazgûl). It's more than `maxQty` when
+      the deck holds the card under another printing too. */
+  limitQty?: number;
 }) {
   const [showWarning, setShowWarning] = useState(false);
   // A double-faced card can be turned over to its back.
@@ -2382,7 +2405,7 @@ function DeckCardTile({
           <button
             onClick={() => onQty(card.quantity + 1)}
             disabled={card.quantity >= maxQty}
-            title={card.quantity >= maxQty ? `A deck can have up to ${maxQty}` : "One copy more"}
+            title={card.quantity >= maxQty ? `A deck can have up to ${limitQty ?? maxQty}` : "One copy more"}
             aria-label="One copy more"
             style={{ ...tileQtyBtn, opacity: card.quantity >= maxQty ? 0.35 : 1, cursor: card.quantity >= maxQty ? "default" : "pointer" }}
           >

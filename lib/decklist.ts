@@ -25,13 +25,19 @@ export function parseDecklist(text: string): DecklistEntry[] {
    nothing ("skip"). */
 const POOL_SECTIONS = /^(sideboard|side board|maybeboard|maybe board|maybe|considering|pool|tokens)\b/i;
 const DECK_SECTIONS = /^(commanders?|deck|main ?deck|mainboard|main|companions?|lands|creatures|instants|sorceries|artifacts|enchantments|planeswalkers|battles|spells|other)\b/i;
+// A heading with nothing to mark it (no "//", no colon) is its section's word
+// alone, or with a word that only a heading has: "Main Deck", "Other Spells".
+// Two words that start like one are a card: "Commander Eesha", "Commander
+// Mustard" (each was read as the "Commander" heading, and left out).
+const PLAIN_HEADING = /^[a-z]+( ?(deck|board|spells|cards|list))?$/i;
 function sectionOf(line: string): "deck" | "pool" | "skip" | null {
   const marked = /^(\/\/|#)/.test(line);
   const label = line.replace(/^(\/\/|#)\s*/, "").replace(/:\s*$/, "").replace(/\s*\(\d+\)\s*$/, "").trim();
   const bare = marked || /:$/.test(line) || /^[A-Za-z ]+(\s*\(\d+\))?$/.test(line);
   if (!bare) return null;
-  if (POOL_SECTIONS.test(label)) return "pool";
-  if (DECK_SECTIONS.test(label) && (marked || /:$/.test(line) || label.split(/\s+/).length <= 2)) return "deck";
+  const sure = marked || /:$/.test(line) || PLAIN_HEADING.test(label);
+  if (POOL_SECTIONS.test(label) && sure) return "pool";
+  if (DECK_SECTIONS.test(label) && sure) return "deck";
   return marked || /^[A-Za-z ]+:$/.test(line) ? "skip" : null;
 }
 

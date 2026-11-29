@@ -1,6 +1,8 @@
 // The home assistant: one conversation across all of a player's decks and
 // their collection. Pure helpers shared by /api/assistant and the client.
 
+import { deckSizeOf } from "./format";
+
 export interface AssistantCard {
   name: string;
   quantity: number;
@@ -28,7 +30,7 @@ export interface AssistantDeck {
 // pools can run to hundreds of cards and matter less to cross-deck questions.
 const MAX_POOL_NAMES = 60;
 
-const target = (format: string) => (format.toLowerCase() === "commander" ? 100 : 60);
+const target = (format: string) => deckSizeOf(format);
 const list = (cards: { name: string; quantity: number }[]) =>
   cards.map((c) => (c.quantity > 1 ? `${c.quantity} ${c.name}` : c.name)).join("; ");
 
