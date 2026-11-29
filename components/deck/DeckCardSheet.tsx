@@ -34,6 +34,7 @@ export default function DeckCardSheet({
   warning,
   canSetQty,
   maxQty = Infinity,
+  limitQty,
   onChanged,
   onClose,
 }: {
@@ -48,8 +49,11 @@ export default function DeckCardSheet({
   /** Whether copies can be changed (playsets; in Commander, basics and the
       cards whose text allows more, like Nazgûl). */
   canSetQty: boolean;
-  /** The most copies the card may have (nine Nazgûl): + stops there. */
+  /** The most copies this row may have: + stops there. */
   maxQty?: number;
+  /** The card's limit in words (nine Nazgûl). It's more than `maxQty` when
+      the deck holds the card under another printing too. */
+  limitQty?: number;
   /** Something changed: reload the deck. */
   onChanged: () => void | Promise<void>;
   onClose: () => void;
@@ -194,7 +198,7 @@ export default function DeckCardSheet({
                     <span style={{ minWidth: 26, textAlign: "center", fontWeight: 800, fontSize: 15, color: "var(--text)" }} aria-live="polite">
                       {card.quantity}
                     </span>
-                    <button type="button" onClick={() => act(() => setQuantity(deckId, card.dbId, card.quantity + 1), "Couldn’t change the copies.")} disabled={busy || card.quantity >= maxQty} title={card.quantity >= maxQty ? `A deck can have up to ${maxQty}` : undefined} aria-label={`One ${card.name} more`} style={{ ...stepBtn, opacity: card.quantity >= maxQty ? 0.4 : 1 }}>
+                    <button type="button" onClick={() => act(() => setQuantity(deckId, card.dbId, card.quantity + 1), "Couldn’t change the copies.")} disabled={busy || card.quantity >= maxQty} title={card.quantity >= maxQty ? `A deck can have up to ${limitQty ?? maxQty}` : undefined} aria-label={`One ${card.name} more`} style={{ ...stepBtn, opacity: card.quantity >= maxQty ? 0.4 : 1 }}>
                       <Plus size={15} strokeWidth={2.5} />
                     </button>
                   </div>

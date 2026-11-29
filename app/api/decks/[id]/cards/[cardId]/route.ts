@@ -63,13 +63,19 @@ export async function PATCH(
   // non-basic can't be set to more than one copy, or to more than its own
   // text allows (nine Nazgûl, any number of Relentless Rats).
   if (data.board === "pool" || (data.quantity !== undefined && data.quantity > 1)) {
-    const card = await prisma.poolCard.findFirst({ where: { id: cid, deckId }, select: { name: true, typeLine: true, oracleText: true } });
+    const card = await prisma.poolCard.findFirst({ where: { id: cid, deckId }, select: { name: true, typeLine: true, oracleText: true, legalities: true, quantity: true } });
     if (card) {
       if (data.board === "pool" && isCommanderCard(deck, card.name)) {
         return NextResponse.json({ error: "The commander can't leave the deck." }, { status: 409 });
       }
-      const tooMany = data.quantity !== undefined ? copyLimitError(deck.format, card, data.quantity) : null;
-      if (tooMany) return NextResponse.json({ error: tooMany }, { status: 409 });
+      // Only a count that goes up is checked: a deck that holds more than the
+      // limit (from before there was one) can still come down a copy at a time.
+      if (data.quantity !== undefined && data.quantity > card.quantity) {
+        // Its other printings in this deck count towards the limit too.
+        const elsewhere = (await prisma.poolCard.aggregate({ where: { deckId, name: card.name, id: { not: cid } }, _sum: { quantity: true } }))._sum.quantity ?? 0;
+        const tooMany = copyLimitError(deck.format, card, data.quantity + elsewhere);
+        if (tooMany) return NextResponse.json({ error: tooMany }, { status: 409 });
+      }
     }
   }
 

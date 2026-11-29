@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { ArrowDownToLine, ArrowUpToLine, TriangleAlert, X } from "lucide-react";
 import { scryfallTurn } from "../lib/scryfall-limit";
 import { scanVersionURL } from "../lib/scan-url";
+import { deckSizeOf } from "../lib/format";
 
 /* ---------- mana / color palette ---------- */
 /* Mana discs: a soft top-lit gradient from `hi` to `bg`, with the glyph in
@@ -1026,7 +1027,7 @@ export function relativeTime(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
-/* Target deck size by format (commander = 100, the rest 60). */
+/* Target deck size by format (commander = 100, a draft deck 40, the rest 60). */
 export function deckTarget(format: string | null | undefined): number {
-  return (format || "").toLowerCase() === "commander" ? 100 : 60;
+  return deckSizeOf(format);
 }

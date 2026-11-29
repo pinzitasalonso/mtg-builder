@@ -65,10 +65,22 @@ export async function POST(
       : null;
   // Commander is singleton: a non-basic never goes past one copy, unless its
   // own text allows more ("A deck can have up to nine cards named Nazgûl").
-  const limit = copyLimit(deck.format, typeLine, oracleText);
+  // A sixty-card format takes four.
+  const limit = copyLimit(deck.format, typeLine, oracleText, legalities);
+  // The limit is on the card, whatever its printing: copies held under other
+  // printings count. (A second printing of Sol Ring went in as a second Sol
+  // Ring: the rows are one for each printing.)
+  const others = Number.isFinite(limit) ? await prisma.poolCard.findMany({ where: { deckId, name, scryfallId: { not: scryfallId } }, orderBy: { addedAt: "asc" } }) : [];
+  const room = limit - others.reduce((n, r) => n + r.quantity, 0);
+  // No room for another: the card that's there is the answer, unchanged.
+  if (room <= 0) return NextResponse.json(others[0], { status: 200 });
+  // An add never lowers a count: a row that holds more than the limit (from
+  // before there was one) stays as it is.
+  const have = (await prisma.poolCard.findUnique({ where: { deckId_scryfallId: { deckId, scryfallId } }, select: { quantity: true } }))?.quantity ?? 0;
+  const most = Math.max(room, have);
   let card = await prisma.poolCard.upsert({
     where: { deckId_scryfallId: { deckId, scryfallId } },
-    update: limit === 1 ? { quantity: 1 } : { quantity: { increment: qty } },
+    update: { quantity: { increment: Math.max(0, Math.min(qty, room - have)) } },
     create: {
       deckId,
       scryfallId,
@@ -79,10 +91,11 @@ export async function POST(
       oracleText: str(oracleText),
       colorIdentity,
       legalities,
-      quantity: Math.min(qty, limit),
+      quantity: Math.min(qty, room),
     },
   });
-  // Never past the card's own limit: the tenth Nazgûl stays at nine.
-  if (card.quantity > limit) card = await prisma.poolCard.update({ where: { id: card.id }, data: { quantity: limit } });
+  // Never past the limit, two adds at once included: the tenth Nazgûl stays
+  // at nine.
+  if (card.quantity > most) card = await prisma.poolCard.update({ where: { id: card.id }, data: { quantity: most } });
   return NextResponse.json(card, { status: 201 });
 }

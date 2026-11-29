@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { jsonRequest, makeUser, params, prisma, signIn, signOut } from "@/test/db";
 import { GET as listDecks, POST as createDeck } from "@/app/api/decks/route";
-import { POST as addCard } from "@/app/api/decks/[id]/cards/route";
-import { PATCH as setCard } from "@/app/api/decks/[id]/cards/[cardId]/route";
+import { GET as listCards, POST as addCard } from "@/app/api/decks/[id]/cards/route";
+import { DELETE as removeCard, PATCH as setCard } from "@/app/api/decks/[id]/cards/[cardId]/route";
 import { POST as importCards } from "@/app/api/decks/[id]/cards/bulk/route";
 import { CARD_TEXT_MAX } from "@/lib/api";
 
@@ -167,6 +167,159 @@ describe("copies of a card in a commander deck", () => {
     expect(await counts(deck.id)).toEqual({ "Nazgûl": 9, "Sol Ring": 1, "Relentless Rats": 25, Mountain: 10 });
     await importCards(jsonRequest("/x", list), p);
     expect(await counts(deck.id)).toEqual({ "Nazgûl": 9, "Sol Ring": 1, "Relentless Rats": 50, Mountain: 20 });
+  });
+});
+
+describe("a card's copies are counted over all its printings", () => {
+  const img = (n: string) => `https://cards.scryfall.io/normal/front/a/b/${n}.jpg`;
+  const sol = (id: string) => ({ scryfallId: id, name: "Sol Ring", imageUri: img(id), typeLine: "Artifact", manaCost: "{1}", oracleText: "{T}: Add {C}{C}." });
+  const nazgul = (id: string) => ({ scryfallId: id, name: "Nazgûl", imageUri: img(id), typeLine: "Creature — Wraith Knight", manaCost: "{2}{B}", oracleText: "Deathtouch\nA deck can have up to nine cards named Nazgûl." });
+  async function deckOf(format: string) {
+    const user = await makeUser();
+    await signIn(user);
+    const deck = await prisma.deck.create({ data: { name: "Mine", userId: user.id, format, publicId: `p-${user.id}-${Math.random().toString(36).slice(2)}` } });
+    return { deck, p: params({ id: deck.publicId! }) };
+  }
+  const rows = async (deckId: number) => (await prisma.poolCard.findMany({ where: { deckId }, orderBy: { id: "asc" } })).map((r) => [r.name, r.scryfallId, r.quantity, r.board]);
+
+  it("another printing of a one-copy card isn't a second copy", async () => {
+    const { deck, p } = await deckOf("commander");
+    expect((await addCard(jsonRequest("/x", sol("sol-a")), p)).status).toBe(201);
+    // It went in as a second Sol Ring: the rows are one for each printing.
+    const again = await addCard(jsonRequest("/x", sol("sol-b")), p);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ scryfallId: "sol-a", quantity: 1 });
+    expect(await rows(deck.id)).toEqual([["Sol Ring", "sol-a", 1, "pool"]]);
+  });
+
+  it("nine Nazgûl over all their art, not nine of each", async () => {
+    const { deck, p } = await deckOf("commander");
+    await addCard(jsonRequest("/x", { ...nazgul("art-1"), quantity: 5 }), p);
+    await addCard(jsonRequest("/x", { ...nazgul("art-2"), quantity: 3 }), p);
+    // One more fits, of the three asked for.
+    await addCard(jsonRequest("/x", { ...nazgul("art-3"), quantity: 3 }), p);
+    expect(await rows(deck.id)).toEqual([
+      ["Nazgûl", "art-1", 5, "pool"],
+      ["Nazgûl", "art-2", 3, "pool"],
+      ["Nazgûl", "art-3", 1, "pool"],
+    ]);
+    // A tenth, of any art, has no room.
+    expect((await addCard(jsonRequest("/x", nazgul("art-4")), p)).status).toBe(200);
+    expect((await addCard(jsonRequest("/x", nazgul("art-1")), p)).status).toBe(201);
+    expect((await rows(deck.id)).map((r) => r[2])).toEqual([5, 3, 1]);
+    // Setting one row's count answers for the others too.
+    const first = await prisma.poolCard.findFirstOrThrow({ where: { deckId: deck.id, scryfallId: "art-1" } });
+    const set = (quantity: number) => setCard(jsonRequest("/x", { quantity }, "PATCH"), params({ id: deck.publicId!, cardId: String(first.id) }));
+    expect((await set(6)).status).toBe(409);
+    expect((await set(4)).status).toBe(200);
+  });
+
+  it("a pasted list doesn't add a printing of a card the deck has", async () => {
+    const { deck, p } = await deckOf("commander");
+    await addCard(jsonRequest("/x", sol("sol-a")), p);
+    const res = await importCards(jsonRequest("/x", { board: "deck", cards: [{ ...sol("sol-b"), quantity: 1 }, { ...nazgul("art-1"), quantity: 6 }, { ...nazgul("art-2"), quantity: 6 }] }), p);
+    expect(await res.json()).toMatchObject({ copies: 9 });
+    // Sol Ring was in the pool: imported into the deck, it moves up, and stays one.
+    expect(await rows(deck.id)).toEqual([
+      ["Sol Ring", "sol-a", 1, "deck"],
+      ["Nazgûl", "art-1", 6, "deck"],
+      ["Nazgûl", "art-2", 3, "deck"],
+    ]);
+  });
+});
+
+describe("four copies in a sixty-card format", () => {
+  const img = (n: string) => `https://cards.scryfall.io/normal/front/a/b/${n}.jpg`;
+  const bolt = { scryfallId: "bolt", name: "Lightning Bolt", imageUri: img("bolt"), typeLine: "Instant", manaCost: "{R}", oracleText: "Lightning Bolt deals 3 damage to any target." };
+  const lotus = { scryfallId: "lotus", name: "Black Lotus", imageUri: img("lotus"), typeLine: "Artifact", manaCost: "{0}", oracleText: "{T}, Sacrifice Black Lotus: Add three mana of any one color.", legalities: { vintage: "restricted", legacy: "banned" } };
+  const island = { scryfallId: "island", name: "Island", imageUri: img("island"), typeLine: "Basic Land — Island", manaCost: "", oracleText: "({T}: Add {U}.)" };
+  async function deckOf(format: string) {
+    const user = await makeUser();
+    await signIn(user);
+    const deck = await prisma.deck.create({ data: { name: "Sixty", userId: user.id, format, publicId: `s-${user.id}-${Math.random().toString(36).slice(2)}` } });
+    return { deck, p: params({ id: deck.publicId! }) };
+  }
+  const counts = async (deckId: number) => Object.fromEntries((await prisma.poolCard.findMany({ where: { deckId } })).map((r) => [r.name, r.quantity]));
+
+  it("the fifth Lightning Bolt doesn't go in, by adding, by setting the count or by a list", async () => {
+    const { deck, p } = await deckOf("modern");
+    for (let i = 0; i < 6; i++) await addCard(jsonRequest("/x", bolt), p);
+    await addCard(jsonRequest("/x", { ...island, quantity: 24 }), p);
+    expect(await counts(deck.id)).toEqual({ "Lightning Bolt": 4, Island: 24 });
+    const row = await prisma.poolCard.findFirstOrThrow({ where: { deckId: deck.id, name: "Lightning Bolt" } });
+    const five = await setCard(jsonRequest("/x", { quantity: 5 }, "PATCH"), params({ id: deck.publicId!, cardId: String(row.id) }));
+    expect(five.status).toBe(409);
+    expect(await five.json()).toEqual({ error: "A modern deck can have up to 4 copies of a card." });
+    await importCards(jsonRequest("/x", { cards: [{ ...bolt, quantity: 4 }] }), p);
+    expect(await counts(deck.id)).toEqual({ "Lightning Bolt": 4, Island: 24 });
+  });
+
+  it("a deck that held more than four can come down, and an add doesn't cut it", async () => {
+    const { deck, p } = await deckOf("modern");
+    // From before there was a limit.
+    const row = await prisma.poolCard.create({ data: { deckId: deck.id, scryfallId: "bolt", name: "Lightning Bolt", imageUri: img("bolt"), typeLine: "Instant", quantity: 6 } });
+    const at = params({ id: deck.publicId!, cardId: String(row.id) });
+    await addCard(jsonRequest("/x", bolt), p);
+    expect(await counts(deck.id)).toEqual({ "Lightning Bolt": 6 });
+    expect((await setCard(jsonRequest("/x", { quantity: 7 }, "PATCH"), at)).status).toBe(409);
+    expect((await setCard(jsonRequest("/x", { quantity: 5 }, "PATCH"), at)).status).toBe(200);
+    expect(await counts(deck.id)).toEqual({ "Lightning Bolt": 5 });
+  });
+
+  it("one of a card restricted in Vintage", async () => {
+    const { deck, p } = await deckOf("vintage");
+    await addCard(jsonRequest("/x", { ...lotus, quantity: 4 }), p);
+    await addCard(jsonRequest("/x", lotus), p);
+    expect(await counts(deck.id)).toEqual({ "Black Lotus": 1 });
+    const row = await prisma.poolCard.findFirstOrThrow({ where: { deckId: deck.id } });
+    const two = await setCard(jsonRequest("/x", { quantity: 2 }, "PATCH"), params({ id: deck.publicId!, cardId: String(row.id) }));
+    expect(await two.json()).toEqual({ error: "Black Lotus is restricted in vintage: one copy." });
+  });
+
+  it("a draft deck takes as many as were opened", async () => {
+    const { deck, p } = await deckOf("draft");
+    await addCard(jsonRequest("/x", { ...bolt, quantity: 7 }), p);
+    expect(await counts(deck.id)).toEqual({ "Lightning Bolt": 7 });
+  });
+});
+
+describe("two commanders", () => {
+  const img = (n: string) => `https://cards.scryfall.io/normal/front/a/b/${n}.jpg`;
+  const card = (id: string, name: string) => ({ scryfallId: id, name, imageUri: img(id), typeLine: "Legendary Creature — Human", manaCost: "{1}{W}{B}", oracleText: "Partner (You can have two commanders if both have partner.)" });
+  async function pairDeck() {
+    const user = await makeUser();
+    await signIn(user);
+    const deck = await prisma.deck.create({ data: { name: "Blue Farm", userId: user.id, format: "commander", commander: "Tymna the Weaver + Kraum, Ludevic's Opus", publicId: `t-${user.id}-${Math.random().toString(36).slice(2)}` } });
+    const p = params({ id: deck.publicId! });
+    await addCard(jsonRequest("/x", card("tymna", "Tymna the Weaver")), p);
+    await addCard(jsonRequest("/x", card("kraum", "Kraum, Ludevic's Opus")), p);
+    await addCard(jsonRequest("/x", { ...card("sol", "Sol Ring"), typeLine: "Artifact", oracleText: "{T}: Add {C}{C}." }), p);
+    return { deck, p };
+  }
+  const boards = async (deckId: number) => Object.fromEntries((await prisma.poolCard.findMany({ where: { deckId } })).map((r) => [r.name, r.board]));
+  const idOf = async (deckId: number, name: string) => String((await prisma.poolCard.findFirstOrThrow({ where: { deckId, name } })).id);
+
+  it("opening the deck puts both in it", async () => {
+    const { deck, p } = await pairDeck();
+    // Each was just another card in the pool: the pair's name isn't a card's.
+    expect(await boards(deck.id)).toEqual({ "Tymna the Weaver": "pool", "Kraum, Ludevic's Opus": "pool", "Sol Ring": "pool" });
+    await listCards(jsonRequest("/x"), p);
+    expect(await boards(deck.id)).toEqual({ "Tymna the Weaver": "deck", "Kraum, Ludevic's Opus": "deck", "Sol Ring": "pool" });
+  });
+
+  it("neither can be removed, or moved to the pool", async () => {
+    const { deck, p } = await pairDeck();
+    await listCards(jsonRequest("/x"), p);
+    for (const name of ["Tymna the Weaver", "Kraum, Ludevic's Opus"]) {
+      const at = params({ id: deck.publicId!, cardId: await idOf(deck.id, name) });
+      const moved = await setCard(jsonRequest("/x", { board: "pool" }, "PATCH"), at);
+      expect(moved.status, name).toBe(409);
+      expect((await removeCard(jsonRequest("/x", undefined, "DELETE"), at)).status, name).toBe(409);
+    }
+    // Any other card still can.
+    const sol = params({ id: deck.publicId!, cardId: await idOf(deck.id, "Sol Ring") });
+    expect((await removeCard(jsonRequest("/x", undefined, "DELETE"), sol)).status).toBe(204);
+    expect(Object.keys(await boards(deck.id)).sort()).toEqual(["Kraum, Ludevic's Opus", "Tymna the Weaver"]);
   });
 });
 

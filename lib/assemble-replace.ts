@@ -276,7 +276,7 @@ export async function applyReplacements(
       continue;
     }
     const mine = asOwned({ ...card, scryfallId: card.id }, owned);
-    const quantity = Math.max(1, Math.min(s.out.quantity, s.to.free, copyLimit(ctx.format, card.typeLine, card.oracleText)));
+    const quantity = Math.max(1, Math.min(s.out.quantity, s.to.free, copyLimit(ctx.format, card.typeLine, card.oracleText, card.legalities)));
     made.push({ outId: s.out.id, card: mine, quantity });
   }
   if (!made.length) return { ok: false, error: "None of those cards can go in this deck.", status: 400 };

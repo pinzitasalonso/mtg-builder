@@ -5,6 +5,7 @@ import { tryFetchCollection } from "@/lib/collection-client";
 import { withoutOwned } from "@/lib/collection-diff";
 import { Check } from "lucide-react";
 import { parseDecklistBoards } from "@/lib/decklist";
+import { isCommanderName } from "@/lib/format";
 import { ImportEntry, ImportResult, PoolEntry, importByName, poolByName, setQuantity, deleteCard, type Board } from "@/lib/pool-client";
 import { ModalShell, ghostBtn, goldBtn, paperInput } from "./ui";
 
@@ -157,8 +158,8 @@ export default function ToolSheet({
           setImportNote("Couldn’t save a version of the current list first, so nothing was replaced. Try again.");
           return;
         }
-        const cmd = (commander ?? "").trim().toLowerCase();
-        const old = pool.filter((c) => c.board === "deck" && c.name.trim().toLowerCase() !== cmd);
+        // The commander stays, and both of a pair ("A + B").
+        const old = pool.filter((c) => c.board === "deck" && !isCommanderName(commander, c.name));
         for (let i = 0; i < old.length; i += 8) await Promise.all(old.slice(i, i + 8).map((c) => deleteCard(deckId, c.dbId)));
       }
       setImportResult(await importBoards(lists, null));

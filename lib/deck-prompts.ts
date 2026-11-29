@@ -20,6 +20,8 @@ export interface DeckFormatSpec {
   label: string;
   usesCommander: boolean;
   deckSize: number;
+  /** No four-copy limit (a draft deck). */
+  anyCopies?: boolean;
 }
 
 /** Mirrors Swift's DeckFormat. Anything unknown is treated as a 60-card format. */
@@ -32,6 +34,8 @@ export const DECK_FORMATS: Record<string, DeckFormatSpec> = {
   legacy: { label: "Legacy", usesCommander: false, deckSize: 60 },
   vintage: { label: "Vintage", usesCommander: false, deckSize: 60 },
   pauper: { label: "Pauper", usesCommander: false, deckSize: 60 },
+  // A draft (limited) deck: forty cards, and as many copies as were opened.
+  draft: { label: "Draft", usesCommander: false, deckSize: 40, anyCopies: true },
 };
 
 export function formatSpec(format: string): DeckFormatSpec {
@@ -125,7 +129,11 @@ export function buildPrompt(brief: BuildBrief): string {
     lines.push(`- Aim for a full ${format.deckSize}-card deck. The commander COUNTS toward that total, so a single commander leads ${format.deckSize - 1} other cards and a partner pair leads ${format.deckSize - 2} — both of them take a slot.`);
     lines.push(`- The COUNTS are what add up, not the lines: "12 [[Forest]]" is twelve of those cards, not one. Total them before you finish and make the deck come out at exactly ${format.deckSize} cards.`);
   } else {
-    lines.push('- One card per line as "{count} [[Exact Card Name]]", up to 4 copies of any nonbasic card.');
+    lines.push(
+      format.anyCopies
+        ? '- One card per line as "{count} [[Exact Card Name]]". A draft deck has no four-copy limit.'
+        : '- One card per line as "{count} [[Exact Card Name]]", up to 4 copies of any nonbasic card (more only when the card\'s own text allows it, like Relentless Rats).'
+    );
     lines.push('- Include a complete mana base, with each basic land on its own line and its real count, like "9 [[Mountain]]".');
     lines.push(`- Aim for a ${format.deckSize}-card main deck. No sideboard.`);
     lines.push(`- The COUNTS must add up to ${format.deckSize}: a line of "4 [[Lightning Bolt]]" is four cards, not one. Add them up before you finish.`);
