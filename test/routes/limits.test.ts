@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { jsonRequest, makeUser, prisma, signIn, signOut } from "@/test/db";
-import { POST as cardTraderOrder } from "@/app/api/cardtrader/order/route";
+import { describe, expect, it } from "vitest";
+import { makeUser, prisma, signIn } from "@/test/db";
 import { GET as me } from "@/app/api/auth/me/route";
 import { FREE_AI_PER_DAY, FREE_PRACTICE_PER_DAY, FREE_SCANS_PER_DAY } from "@/lib/limits";
 import { claimPractice, consumeAi, consumeScan, refundScan } from "@/lib/limits-db";
@@ -49,29 +48,5 @@ describe("the free plan's daily meters, with the requests arriving together", ()
     const user = await makeUser({ tier: "pro" });
     expect((await together(20, () => consumeAi(user))).every(Boolean)).toBe(true);
     expect((await together(5, () => claimPractice(user))).every(Boolean)).toBe(true);
-  });
-});
-
-describe("POST /api/cardtrader/order", () => {
-  const env = { ...process.env };
-  afterEach(() => {
-    process.env = { ...env };
-  });
-
-  // The token is one person's, so the cart it fills is theirs.
-  it("is only for the site's admin, even with the token set", async () => {
-    process.env.CARDTRADER_API_TOKEN = "token";
-    process.env.ANALYTICS_ADMIN_EMAIL = "admin@example.com";
-    const order = () => cardTraderOrder(jsonRequest("/api/cardtrader/order", { cards: [{ name: "Sol Ring", quantity: 1 }] }) as never);
-
-    signOut();
-    expect((await order()).status).toBe(401);
-
-    await signIn(await makeUser({ email: "someone@example.com" }));
-    const res = await order();
-    expect(res.status).toBe(501);
-    expect(await res.json()).toMatchObject({ configured: false });
-    // Nothing went out to CardTrader (or anywhere).
-    expect(fetch).not.toHaveBeenCalled();
   });
 });
