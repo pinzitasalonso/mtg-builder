@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
   ArrowLeft, BookOpen, Check, ChevronDown, Copy, Crown, Dices, Download, Eye, Share2, History,
-  LayoutGrid, List, ListChecks, Mountain, Plus, RefreshCw, ScanSearch, ShoppingCart, Sparkles, Ticket, CircleDot, Trash2, TriangleAlert, Upload, X,
+  LayoutGrid, List, ListChecks, Mountain, Plus, RefreshCw, ScanSearch, Sparkles, Ticket, CircleDot, Trash2, TriangleAlert, Upload, X,
   type LucideIcon, PackageCheck, Swords,
 } from "lucide-react";
 import Logo from "@/components/Logo";
@@ -28,7 +28,6 @@ import AssistantScreen from "@/components/assistant/AssistantScreen";
 import { useAssistant, useAssistantFocus, type AssistantFocus } from "@/components/assistant/AssistantProvider";
 import DeckPrimer from "@/components/deck/DeckPrimer";
 import DeckStatsPane from "@/components/deck/DeckStatsPane";
-import OrderModal from "@/components/deck/OrderModal";
 import AssembleSheet from "@/components/deck/AssembleSheet";
 import TokensModal from "@/components/deck/TokensModal";
 import { Shapes } from "lucide-react";
@@ -365,8 +364,6 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
 
-  // "Order on CardTrader" — runs in <OrderModal> while open
-  const [orderOpen, setOrderOpen] = useState(false);
   // "Assemble deck": ticking the cards off as the deck is built in cardboard.
   const [assembleOpen, setAssembleOpen] = useState(false);
   // "Send to dial" is offered to a player who has a Spellpool Dial paired.
@@ -1102,7 +1099,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
   return (
     <main style={{ flex: 1 }}>
       <div className="deck-theme" style={{ ...theme.vars, background: theme.bg, color: theme.text, minHeight: "100vh" }}>
-        {/* top nav — logo + tools / share / buy list / edit deck */}
+        {/* top nav — logo + tools / share / edit deck */}
         <header
           className="deck-header"
           style={{
@@ -1132,10 +1129,9 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                 on a phone this row is full, and the bar below says it once
                 today's allowance is gone). */}
             {plan?.signedIn && !plan.pro && <PlanPill />}
-            {/* Shown to a non-owner too. Copy decklist and Buy list were a hero
-                button and a top-bar button, both ungated; folding them in here
-                behind `canEdit` would have quietly taken them away from anyone
-                reading a shared deck. */}
+            {/* Shown to a non-owner too. Copy decklist was a hero button,
+                ungated; folding it in here behind `canEdit` would have
+                quietly taken it away from anyone reading a shared deck. */}
             <div>
               <button
                 className="id-ghost"
@@ -1212,7 +1208,6 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                       // "Copy decklist" that did the same with no settings.
                       { label: "Export decklist", icon: Download, on: () => setTool("export"), disabled: pool.length === 0 },
                       ...(canEdit ? [{ label: "Import decklist", icon: Upload, on: () => openImport("") }] : []),
-                      { label: "Buy list", icon: ShoppingCart, on: () => setOrderOpen(true), disabled: deckCards.length === 0 },
                       { label: "Versions", icon: History, on: () => setVersionsOpen(true) },
                       // What the deck makes that isn't in it: for anyone who can see the list.
                       { label: "Tokens", icon: Shapes, on: () => setTokensOpen(true), disabled: deckCards.length === 0 },
@@ -2032,9 +2027,6 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
           onClose={() => setGameCodeOpen(false)}
         />
       )}
-
-      {/* CardTrader order */}
-      {orderOpen && <OrderModal cards={deckCards} onClose={() => setOrderOpen(false)} />}
 
       {/* the deck in cardboard: tick the cards off, see where the rest are */}
       {assembleOpen && <AssembleSheet deckId={deckId} cards={deckCards} owned={ownedCopies} isCommander={isCommander} onChanged={() => void loadPool()} onClose={() => setAssembleOpen(false)} />}
