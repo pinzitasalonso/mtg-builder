@@ -1574,6 +1574,97 @@ button {
 .pt-menu button:hover {
   background: rgba(255, 255, 255, 0.1);
 }
+/* "Report a problem", last in a card's menu in a match: under a rule, in
+   the warm tone of a note to us, so it isn't taken for a move. */
+.pt-menu-rule {
+  flex: none;
+  height: 1px;
+  margin: 4px 6px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.pt-menu .pt-menu-report {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ffb9a8;
+}
+/* Its form (ReportProblem), in a narrow panel. */
+.pt-panel.pt-panel-narrow {
+  max-width: min(480px, 94vw);
+}
+.pt-report {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pt-report p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.78);
+}
+.pt-report p b {
+  color: #fff;
+}
+.pt-report textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 84px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.45;
+}
+.pt-report textarea::placeholder {
+  color: rgba(255, 255, 255, 0.36);
+}
+.pt-report textarea:focus {
+  outline: none;
+  border-color: var(--gold);
+}
+.pt-report .pt-report-error {
+  color: #ffb9a8;
+}
+.pt-report-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.pt-report-actions .pt-btn {
+  padding: 9px 20px;
+  font-size: 14px;
+}
+/* Beside the table before the first turn: what the table can't do yet,
+   and how to tell us when a card goes wrong. */
+.pt-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pt-note p,
+.pt-note summary {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.62);
+}
+.pt-note b {
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 600;
+}
+.pt-note summary {
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.9);
+}
+.pt-note details p {
+  margin-top: 6px;
+}
+.pt-note .pt-note-cards {
+  color: rgba(255, 255, 255, 0.82);
+}
 .pt-panel-backdrop {
   position: fixed;
   inset: 0;

@@ -30,3 +30,16 @@ export function spellKnown(info: CardInfo, book: CardBook): string | null {
   if (pumpSpellOf(info)) return "pump";
   return null;
 }
+
+/** The instants and sorceries of a deck the table can't carry out by
+    itself, by name (each once, A to Z): the basic opponent never casts
+    them, and the smart one plays them only as well as it describes them. */
+export function unknownSpells(cards: { name: string }[], book: CardBook): string[] {
+  const out = new Set<string>();
+  for (const c of cards) {
+    const info = book[c.name.toLowerCase()];
+    if (!info || !/\b(Instant|Sorcery)\b/.test((info.typeLine ?? "").split(" // ")[0]!)) continue;
+    if (!spellKnown(info, book)) out.add(info.name);
+  }
+  return [...out].sort((a, b) => a.localeCompare(b));
+}

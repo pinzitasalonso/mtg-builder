@@ -37,6 +37,9 @@ export interface TurnTrace {
   error?: string;
   /** "end": how the match ended. */
   result?: string;
+  /** "report": a problem the player reported from a card's menu
+      (reportTrace). `since` is then the table's log up to the report. */
+  report?: { card: string; whose: "you" | "opp"; zone: string; note: string };
 }
 
 const OPP_TURN = /^Turn \d+ — the opponent's turn\.$/;
@@ -87,6 +90,36 @@ export function endTrace(log: unknown, result: string): TurnTrace | null {
   return { life: { opp: 0, you: 0 }, mana: "", hand: [], field: [], graveyard: 0, library: 0, yourField: [], since: cut(lines), result };
 }
 
+/** How long a report's note may be, and how many one match takes. */
+export const REPORT_NOTE_MAX = 500;
+export const REPORTS_PER_MATCH = 20;
+const REPORT_ZONES = ["hand", "battlefield", "graveyard", "exile", "library", "command"];
+
+/** A problem the player reported about a card, as a row: the card, whose
+    it is and where, what they wrote, and the table's log before it. A
+    client's words, so each is cut to size; null when no card is named. */
+export function reportTrace(body: { card?: unknown; whose?: unknown; zone?: unknown; note?: unknown; log?: unknown } | null): TurnTrace | null {
+  const card = typeof body?.card === "string" ? body.card.trim().slice(0, 160) : "";
+  if (!card) return null;
+  const lines = Array.isArray(body?.log) ? body.log.filter((l): l is string => typeof l === "string") : [];
+  return {
+    life: { opp: 0, you: 0 },
+    mana: "",
+    hand: [],
+    field: [],
+    graveyard: 0,
+    library: 0,
+    yourField: [],
+    since: lines.slice(-40).map((t) => t.slice(0, 220)),
+    report: {
+      card,
+      whose: body?.whose === "opp" ? "opp" : "you",
+      zone: typeof body?.zone === "string" && REPORT_ZONES.includes(body.zone) ? body.zone : "battlefield",
+      note: typeof body?.note === "string" ? body.note.trim().slice(0, REPORT_NOTE_MAX) : "",
+    },
+  };
+}
+
 /** What the opponent did on the turn a `since` begins with: its spells,
     abilities and combos, up to the player's turn. */
 export function movesIn(since: string[]): number {
@@ -107,7 +140,10 @@ export interface TraceRow {
 /** A match's numbers: the opponent's turns the server planned, how many of
     them cast nothing, and who planned them. Row i's turn is judged by row
     i + 1's `since` (or the closing log), which is where it was played. */
-export function traceStats(rows: TraceRow[]): { turns: number; idle: number; known: number; bySource: Record<string, number> } {
+export function traceStats(all: TraceRow[]): { turns: number; idle: number; known: number; bySource: Record<string, number> } {
+  // A report is the player's note, not a turn: it isn't counted, and it
+  // doesn't stand between a turn and the next one's log.
+  const rows = all.filter((r) => r.source !== "report");
   const turns = rows.filter((r) => r.source !== "end");
   const bySource: Record<string, number> = {};
   let idle = 0;
@@ -135,6 +171,17 @@ export function traceText(head: { label: string; bot: boolean; result: string | 
     const d = r.data;
     if (r.source === "end") {
       out.push(`=== How it ended (${d.result ?? "?"}) ===`, ...d.since.map((t) => `   ${t}`), "");
+      continue;
+    }
+    if (r.source === "report") {
+      const rep = d.report;
+      out.push(
+        `=== The player reported a problem on turn ${r.turn}: ${rep?.card ?? "?"} (${rep?.whose === "opp" ? "the opponent's" : "theirs"}, ${rep?.zone ?? "?"}) ===`,
+        rep?.note ? `"${rep.note}"` : "(no note)",
+        "the table's log before it:",
+        ...d.since.map((t) => `   ${t}`),
+        ""
+      );
       continue;
     }
     out.push(

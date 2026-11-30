@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { jsonRequest, makeUser, params, prisma, signIn, signOut } from "@/test/db";
 import { GET as opponents } from "@/app/api/practice/opponents/route";
+import { POST as report } from "@/app/api/practice/[id]/report/route";
 import { POST as result } from "@/app/api/practice/[id]/result/route";
 import { POST as review } from "@/app/api/practice/[id]/review/route";
 import { POST as turn } from "@/app/api/practice/[id]/turn/route";
@@ -230,6 +231,64 @@ describe("a match's turns are kept", () => {
     expect(text).toMatch(/=== How it ended \(won\) ===\n   Turn 9 — your turn\./);
     expect((await adminMatch(jsonRequest("/x"), params({ id: "nope" }))).status).toBe(404);
     delete process.env.ANALYTICS_ADMIN_EMAIL;
+  });
+
+  it("with the problems the player reports from a card's menu", async () => {
+    const user = await makeUser({ tier: "pro" });
+    await signIn(user);
+    const mine = await makeDeck(user.id, "Mine", "Kefka, Court Mage");
+    const id = (await (await start(jsonRequest("/api/practice/start", { deck: mine.publicId, opponent: { kind: "deck", deck: mine.publicId, label: "Mirror match", detail: "" } }))).json()).id as string;
+    const send = (body: unknown, game = id) => report(jsonRequest("/x", body), params({ id: game }));
+
+    // Its own turn, so the numbers below have something to count.
+    await turn(jsonRequest("/x", { game: table({ turn: 2, log: [line("Turn 2 — the opponent's turn.")], sides: { you: side(), opp: side({ hand: [island(100_001)] }) } }) }), params({ id }));
+    const ok = await send({ card: "Rhystic Study", whose: "opp", zone: "battlefield", turn: 5, note: "  It didn't ask me to pay.  ", log: ["You cast Bear.", "(not shown) The opponent can't pay for Gamble yet.", 7, null] });
+    expect(ok.status).toBe(200);
+    // Nothing named: nothing kept. A long note and a long log are cut.
+    expect((await send({ note: "no card" })).status).toBe(400);
+    await send({ card: "Bear", zone: "nowhere", note: "x".repeat(900), log: Array.from({ length: 90 }, (_, i) => `line ${i}`) });
+    await new Promise((r) => setTimeout(r, 50));
+    const rows = (await prisma.practiceTurn.findMany({ where: { gameId: id, source: "report" }, orderBy: { id: "asc" } })).map((r) => ({ turn: r.turn, ...JSON.parse(r.data) }));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ turn: 5, report: { card: "Rhystic Study", whose: "opp", zone: "battlefield", note: "It didn't ask me to pay." }, since: ["You cast Bear.", "(not shown) The opponent can't pay for Gamble yet."] });
+    expect(rows[1]).toMatchObject({ turn: 0, report: { card: "Bear", whose: "you", zone: "battlefield" } });
+    expect(rows[1]!.report.note).toHaveLength(500);
+    expect(rows[1]!.since).toHaveLength(40);
+
+    // Only from your own match, and only signed in.
+    const other = await makeUser();
+    await signIn(other);
+    expect((await send({ card: "Bear" })).status).toBe(404);
+    signOut();
+    expect((await send({ card: "Bear" })).status).toBe(401);
+
+    // The admin reads them: listed newest first, in place in the match's text,
+    // and not counted as turns of the opponent's.
+    const admin = await makeUser({ email: "reads-reports@example.com" });
+    process.env.ANALYTICS_ADMIN_EMAIL = "reads-reports@example.com";
+    await signIn(admin);
+    const list = await (await adminMatches()).json();
+    expect(list.reports.filter((r: { game: string }) => r.game === id).map((r: { card: string; note: string; whose: string; turn: number }) => [r.card, r.whose, r.turn, r.note.slice(0, 24)])).toEqual([
+      ["Bear", "you", 0, "x".repeat(24)],
+      ["Rhystic Study", "opp", 5, "It didn't ask me to pay."],
+    ]);
+    expect(list.matches.find((x: { id: string }) => x.id === id)).toMatchObject({ turns: 1, traced: 3, bySource: { simple: 1 } });
+    const text = await (await adminMatch(jsonRequest("/x"), params({ id }))).text();
+    expect(text).toMatch(/=== The player reported a problem on turn 5: Rhystic Study \(the opponent's, battlefield\) ===\n"It didn't ask me to pay\."\nthe table's log before it:\n   You cast Bear\./);
+    expect(text).toMatch(/Opponent turns planned by the server: 1 \(simple 1\)/);
+    delete process.env.ANALYTICS_ADMIN_EMAIL;
+  });
+
+  it("a match takes only so many reports", async () => {
+    const user = await makeUser({ tier: "pro" });
+    await signIn(user);
+    const mine = await makeDeck(user.id, "Mine", "Kefka, Court Mage");
+    const id = (await (await start(jsonRequest("/api/practice/start", { deck: mine.publicId, opponent: { kind: "deck", deck: mine.publicId, label: "Mirror match", detail: "" } }))).json()).id as string;
+    const codes: number[] = [];
+    for (let i = 0; i < 22; i++) codes.push((await report(jsonRequest("/x", { card: `Card ${i}` }), params({ id }))).status);
+    expect(codes.filter((c) => c === 200)).toHaveLength(20);
+    expect(codes.slice(20)).toEqual([429, 429]);
+    expect(await prisma.practiceTurn.count({ where: { gameId: id, source: "report" } })).toBe(20);
   });
 
   it("go with the match when its account is deleted", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, ChevronDown, Crown, Dices, Ellipsis, Layers, RefreshCw, Smartphone, Swords, X, ZoomIn } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Crown, Dices, Ellipsis, Flag, Layers, RefreshCw, Smartphone, Swords, X, ZoomIn } from "lucide-react";
 import { CardArt, ColorPips } from "@/components/mtg";
 import { backImageOf, useVerifiedBack } from "@/components/useCardFlip";
 import type { PlayCard, Zone } from "@/lib/playtest";
@@ -307,11 +307,14 @@ export function ActionMenu<S>({
   options,
   onPick,
   onClose,
+  onReport,
 }: {
   menu: MenuState;
   options: { label: string; step: S }[];
   onPick: (step: S) => void;
   onClose: () => void;
+  /** In a match: "Report a problem" with this card, last in its menu. */
+  onReport?: () => void;
 }) {
   const W = 236;
   const a = menu.anchor;
@@ -337,6 +340,14 @@ export function ActionMenu<S>({
             {o.label}
           </button>
         ))}
+        {onReport && (
+          <>
+            <div className="pt-menu-rule" role="separator" />
+            <button type="button" role="menuitem" className="pt-menu-report" onClick={onReport}>
+              <Flag size={14} strokeWidth={2.25} /> Report a problem
+            </button>
+          </>
+        )}
       </div>
     </>
   );
@@ -377,10 +388,10 @@ export function ZoomPreview({ zoom, onDismiss }: { zoom: Zoom; onDismiss: () => 
   );
 }
 
-export function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Panel({ title, onClose, children, narrow }: { title: string; onClose: () => void; children: React.ReactNode; /** A short form, not a pile of cards. */ narrow?: boolean }) {
   return (
     <div className="pt-panel-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="pt-panel" role="dialog" aria-label={title}>
+      <div className={narrow ? "pt-panel pt-panel-narrow" : "pt-panel"} role="dialog" aria-label={title}>
         <div className="pt-panel-head">
           <span className="id-display" style={{ fontSize: 20, color: "#fff" }}>
             {title}
@@ -577,6 +588,62 @@ export function useTableGround() {
    bottom. A tap raises it over the board (the cover takes that first tap,
    so it can't play a card you haven't seen), and it drops again after a
    play or with Hide. Both buttons are hidden everywhere else. */
+/** "Report a problem" with a card, from its menu in a match: what went
+    wrong, in the player's words. It's sent with the table's last moves and
+    kept with the match (POST /api/practice/<id>/report). */
+export function ReportProblem({ gameId, card, whose, zone, turn, log, onClose }: { gameId: string; card: PlayCard; whose: "you" | "opp"; zone: Zone; turn: number; log: string[]; onClose: () => void }) {
+  const [note, setNote] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+  const [error, setError] = useState("");
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    if (state === "sending") return;
+    setState("sending");
+    const res = await fetch(`/api/practice/${gameId}/report`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ card: card.name, whose, zone, turn, note, log }),
+    }).catch(() => null);
+    if (res?.ok) return setState("sent");
+    const body = res ? await res.json().catch(() => null) : null;
+    setError(typeof body?.error === "string" && res?.status === 429 ? body.error : "Couldn’t send it. Try again.");
+    setState("failed");
+  }
+  return (
+    <Panel title="Report a problem" onClose={onClose} narrow>
+      {state === "sent" ? (
+        <div className="pt-report">
+          <p>
+            <b>Thanks.</b> It’s saved with this match, for us to look at.
+          </p>
+          <div className="pt-report-actions">
+            <button type="button" className="pt-btn pt-btn-gold" onClick={onClose}>
+              Back to the match
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form className="pt-report" onSubmit={send}>
+          <p>
+            What went wrong with <b>{card.name}</b>? A sentence is enough. The table’s last moves go with it.
+          </p>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={3} placeholder="It should have drawn two cards, and drew one." aria-label="What went wrong" autoFocus />
+          {state === "failed" && (
+            <p className="pt-report-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="pt-report-actions">
+            <button type="submit" className="pt-btn pt-btn-gold" disabled={state === "sending"}>
+              {state === "sending" ? "Sending…" : "Send"}
+            </button>
+          </div>
+        </form>
+      )}
+    </Panel>
+  );
+}
+
 /** The opening hand, read: what it holds and whether it's a keep
     (lib/practice/hand). It stands in the middle of the table while nothing
     is on it. `owed` is the cards still to go to the bottom after a
