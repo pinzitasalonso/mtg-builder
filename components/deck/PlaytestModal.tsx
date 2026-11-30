@@ -1,10 +1,13 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { BarChart3, RotateCw, Swords, Undo2, X } from "lucide-react";
+import { manaValue } from "@/components/mtg";
+import { deckColorsOf, readHand } from "@/lib/practice/hand";
+import type { CardBook } from "@/lib/practice/types";
 import { hasKnownBack } from "@/components/useCardFlip";
-import { ActionMenu, HandToggle, LifeCounter, Panel, PileZone, PtCard, RotateHint, ScryPanel, ZoomPreview, useLandscapeLock, useTableGround, type MenuState, type Zoom, AttachGroup, TableTitle, LibraryOrderBar, orderLibrary, type LibraryOrder } from "@/components/deck/playtest-parts";
+import { ActionMenu, HandToggle, LifeCounter, OpeningRead, Panel, PileZone, PtCard, RotateHint, ScryPanel, ZoomPreview, useLandscapeLock, useTableGround, type MenuState, type Zoom, AttachGroup, TableTitle, LibraryOrderBar, orderLibrary, type LibraryOrder } from "@/components/deck/playtest-parts";
 import PracticeTable from "@/components/deck/PracticeTable";
 import { PoolEntry } from "@/lib/pool-client";
 import { hypergeometric, hypergeometricAtLeast } from "@/lib/probability";
@@ -190,6 +193,21 @@ function SoloTable({
   // Grouped by kind: creatures, then artifacts and the rest.
   const perms = byKind(state.battlefield.filter((c) => !isLandCard(c.typeLine)), (c) => c.typeLine);
   const landsInHand = state.hand.filter((c) => isLandCard(c.typeLine)).length;
+  // What the deck's cards cost and say, for the read of the opening hand.
+  const book = useMemo<CardBook>(
+    () =>
+      Object.fromEntries(
+        cards.map((c) => [
+          c.name.toLowerCase(),
+          { name: c.name, imageUri: c.imageUri, typeLine: c.typeLine, manaCost: c.manaCost, manaValue: manaValue(c.manaCost), oracleText: c.oracleText, power: null, toughness: null, keywords: [], producedMana: [] },
+        ])
+      ),
+    [cards]
+  );
+  // The opening hand: seven cards (fewer after a mulligan) and nothing done
+  // with them yet. It's read until the first card is played or drawn.
+  const untouched = state.turn === 1 && state.battlefield.length === 0 && state.graveyard.length === 0 && state.exile.length === 0 && state.hand.length === 7 - (state.mulligans - state.toBottom);
+  const opening = untouched ? readHand(state.hand, book, deckColorsOf(deckCards, book)) : null;
 
   // Hand cards shrink to fit the row, down to a floor, before it scrolls.
   const n = Math.max(7, state.hand.length);
@@ -380,7 +398,11 @@ function SoloTable({
         </aside>
 
         <section className="pt-field" onClick={() => setMenu(null)}>
-          {state.battlefield.length === 0 ? (
+          {opening ? (
+            <OpeningRead read={opening} mulligans={state.mulligans} owed={state.toBottom}>
+              <p className="pt-open-hint">Click a card in your hand to play it. The ⋯ on any card has every other move.</p>
+            </OpeningRead>
+          ) : state.battlefield.length === 0 ? (
             <div className="pt-empty">
               Click a card in your hand to play it. Click a permanent to tap or untap it. The ⋯ on any card has every other move.
             </div>

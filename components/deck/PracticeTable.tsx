@@ -10,9 +10,10 @@ import type { OpponentOption } from "@/app/api/practice/opponents/route";
 import { PrimerMarkdown } from "@/components/deck/DeckPrimer";
 import OpponentPicker from "@/components/deck/OpponentPicker";
 import { CardArt } from "@/components/mtg";
-import { ActionMenu, HandToggle, LifeCounter, Panel, PileZone, PtCard, RotateHint, ScryPanel, ZoomPreview, type MenuState, type Zoom, AttachGroup, TableTitle, LibraryOrderBar, orderLibrary, type LibraryOrder } from "@/components/deck/playtest-parts";
+import { ActionMenu, HandToggle, LifeCounter, OpeningRead, Panel, PileZone, PtCard, RotateHint, ScryPanel, ZoomPreview, type MenuState, type Zoom, AttachGroup, TableTitle, LibraryOrderBar, orderLibrary, type LibraryOrder } from "@/components/deck/playtest-parts";
 import { bottomCard, byKind, draw, kindBreak, KIND_GAP, mulligan, turnOver, type PlayCard, type Zone } from "@/lib/playtest";
 import { aiMulligan, arrivalsPlan, chooseBlocks, fallbackPlan, spareManaPlan, winningTurn } from "@/lib/practice/ai";
+import { deckColorsOf, readHand } from "@/lib/practice/hand";
 import { tutorOf, tutorSearch } from "@/lib/practice/spells";
 import { clearSaved, loadSaved, storeSaved, type SavedGame } from "@/lib/practice/save";
 import { canPlayAsLand, counterOf, edictOf, hasAltCost, infoOf, isBlue, isCreature, isInstantSpeed, isLand, searchAbility, searchOnCast, stats, wheelAbilityOf, type Search } from "@/lib/practice/cards";
@@ -1114,6 +1115,9 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
   const you = game.sides.you;
   const opp = game.sides.opp;
   const yourTurn = game.active === "you";
+  // The opening hand, read: its lands, its ramp, what it casts early.
+  const opening = mode === "mulligan" ? readHand(you.hand, book, deckColorsOf([...you.hand, ...you.library, ...you.command], book)) : null;
+  const takeMulligan = () => act((g) => withYourSide(g, (s) => mulligan(s)));
   // An Equipment or an Aura sits tucked under what it's on (an opponent's
   // Aura on your creature too). On a land it keeps its own place: the
   // lands are a pile.
@@ -1296,10 +1300,13 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
         <div className="pt-tools-row">
           {mode === "mulligan" && (
             <>
-              <button type="button" className="pt-btn pt-btn-gold" onClick={keep} disabled={you.toBottom > 0}>
+              {/* On a wide screen these two sit under the read of the hand,
+                  in the middle of the table. A phone keeps them here, under
+                  the thumb. */}
+              <button type="button" className="pt-btn pt-btn-gold pt-open-dupe" onClick={keep} disabled={you.toBottom > 0}>
                 Keep
               </button>
-              <button type="button" className="pt-btn" onClick={() => act((g) => withYourSide(g, (s) => mulligan(s)))} disabled={you.mulligans >= 6}>
+              <button type="button" className="pt-btn pt-open-dupe" onClick={takeMulligan} disabled={you.mulligans >= 6}>
                 Mulligan{you.mulligans ? ` (${you.mulligans})` : ""}
               </button>
             </>
@@ -1527,6 +1534,21 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
             </aside>
 
             <section className="pt-field pt-field-vs" onClick={() => setMenu(null)}>
+              {/* Before the first turn the table is the hand's: what it
+                  holds, and whether to keep it. (The stylesheet puts the
+                  two sides away until the game starts.) */}
+              {opening && (
+                <OpeningRead read={opening} mulligans={you.mulligans} owed={you.toBottom}>
+                  <div className="pt-open-actions">
+                    <button type="button" className="pt-btn pt-btn-gold" onClick={keep} disabled={you.toBottom > 0}>
+                      Keep
+                    </button>
+                    <button type="button" className="pt-btn" onClick={takeMulligan} disabled={you.mulligans >= 6}>
+                      Mulligan{you.mulligans ? ` (${you.mulligans})` : ""}
+                    </button>
+                  </div>
+                </OpeningRead>
+              )}
               <div className="pt-opp">
                 <div className="pt-opp-head">
                   <span className="pt-opp-name">{setup.opp.label}</span>

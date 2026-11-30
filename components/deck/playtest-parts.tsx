@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronDown, Crown, Dices, Ellipsis, Layers, RefreshCw, Smartphone, Swords, X, ZoomIn } from "lucide-react";
-import { CardArt } from "@/components/mtg";
+import { CardArt, ColorPips } from "@/components/mtg";
 import { backImageOf, useVerifiedBack } from "@/components/useCardFlip";
 import type { PlayCard, Zone } from "@/lib/playtest";
+import type { HandRead } from "@/lib/practice/hand";
 import { TABLE_GROUND } from "@/lib/table-ground";
 
 /* The pieces of a playtest table, shared by the solo table (PlaytestModal)
@@ -576,6 +577,48 @@ export function useTableGround() {
    bottom. A tap raises it over the board (the cover takes that first tap,
    so it can't play a card you haven't seen), and it drops again after a
    play or with Hide. Both buttons are hidden everywhere else. */
+/** The opening hand, read: what it holds and whether it's a keep
+    (lib/practice/hand). It stands in the middle of the table while nothing
+    is on it. `owed` is the cards still to go to the bottom after a
+    mulligan: the call waits for them. The children are the buttons that
+    go under it. */
+export function OpeningRead({ read, mulligans = 0, owed = 0, children }: { read: HandRead; mulligans?: number; owed?: number; children?: React.ReactNode }) {
+  const SIZE = ["seven", "six", "five", "four", "three", "two", "one"];
+  return (
+    <div className="pt-open" data-call={owed ? undefined : read.call} aria-live="polite">
+      <div className="pt-open-label">{mulligans ? `Hand of ${SIZE[mulligans] ?? 7 - mulligans}` : "Opening hand"}</div>
+      <dl className="pt-open-figs">
+        <div data-warn={read.lands === 0 ? "" : undefined}>
+          <dt>{read.lands === 1 ? "Land" : "Lands"}</dt>
+          <dd>{read.lands}</dd>
+        </div>
+        <div>
+          <dt>Ramp</dt>
+          <dd>{read.ramp}</dd>
+        </div>
+        <div>
+          <dt>{read.plays === 1 ? "Play" : "Plays"} by turn 3</dt>
+          <dd>{read.plays}</dd>
+        </div>
+        <div>
+          <dt>Colours</dt>
+          <dd>{read.colors.length ? <ColorPips colors={read.colors} size={20} /> : "–"}</dd>
+        </div>
+      </dl>
+      {owed > 0 ? (
+        <p className="pt-open-call">
+          Put {owed} card{owed === 1 ? "" : "s"} from your hand on the bottom.
+        </p>
+      ) : (
+        <p className="pt-open-call">
+          <b>{read.title}</b> {read.why}
+        </p>
+      )}
+      {children}
+    </div>
+  );
+}
+
 export function HandToggle({ up, count, onToggle }: { up: boolean; count: number; onToggle: (up: boolean) => void }) {
   return up ? (
     <button type="button" className="pt-btn pt-hand-handle" onClick={() => onToggle(false)}>
