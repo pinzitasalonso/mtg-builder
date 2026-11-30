@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BRACKET_NUMBER,
   shownBracket,
+  bracketByGameChangers,
   countGameChangers,
   cubeBuckets,
   nameKey,
@@ -73,6 +74,23 @@ describe("countGameChangers", () => {
 
   it("is zero when the list hasn't loaded", () => {
     expect(countGameChangers([card({ name: "Rhystic Study" })], new Set())).toBe(0);
+  });
+});
+
+describe("bracketByGameChangers", () => {
+  const keys = new Set(["rhystic study", "cyclonic rift", "demonic tutor", "smothering tithe"]);
+  const deck = (...names: string[]) => names.map((name) => ({ name, board: "deck" }));
+
+  it("is the bracket the list's Game Changers alone give it", () => {
+    expect(bracketByGameChangers(deck("Sol Ring"), keys)).toEqual({ bracket: 2, gameChangers: 0 });
+    expect(bracketByGameChangers(deck("Sol Ring", "Rhystic Study"), keys)).toEqual({ bracket: 3, gameChangers: 1 });
+    expect(bracketByGameChangers(deck("Rhystic Study", "Cyclonic Rift", "Demonic Tutor", "Smothering Tithe"), keys)).toEqual({ bracket: 4, gameChangers: 4 });
+  });
+
+  it("is nothing while the list of Game Changers isn't known", () => {
+    // An empty list is a lookup that failed: "Core" would be a guess.
+    expect(bracketByGameChangers(deck("Rhystic Study"), new Set())).toBeNull();
+    expect(bracketByGameChangers(deck("Rhystic Study"), null)).toBeNull();
   });
 });
 

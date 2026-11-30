@@ -13,9 +13,23 @@ const TTL_MS = 24 * 60 * 60_000;
 
 let cache: { at: number; names: string[] } | null = null;
 
-/* Test seam. */
+/* Test seams. */
 export function resetGameChangerCache(): void {
   cache = null;
+}
+export function primeGameChangerCache(names: string[]): void {
+  cache = { at: Date.now(), names: names.map((n) => n.trim().replace(/\s+/g, " ").toLowerCase()) };
+}
+
+/**
+ * The list if this process already has it, without waiting for Scryfall:
+ * for a page that mustn't hold its first paint on a lookup (home's deck
+ * tiles). Cold or a day old, a refresh starts in the background, and the
+ * next ask has it. Null when there's none yet.
+ */
+export function gameChangersIfWarm(): Set<string> | null {
+  if (!cache || Date.now() - cache.at >= TTL_MS) void gameChangerNames().catch(() => {});
+  return cache?.names.length ? new Set(cache.names) : null;
 }
 
 /**

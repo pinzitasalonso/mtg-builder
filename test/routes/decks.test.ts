@@ -5,6 +5,7 @@ import { GET as listCards, POST as addCard } from "@/app/api/decks/[id]/cards/ro
 import { DELETE as removeCard, PATCH as setCard } from "@/app/api/decks/[id]/cards/[cardId]/route";
 import { POST as importCards } from "@/app/api/decks/[id]/cards/bulk/route";
 import { CARD_TEXT_MAX } from "@/lib/api";
+import { primeGameChangerCache, resetGameChangerCache } from "@/lib/gamechangers";
 
 const IMAGE = "https://cards.scryfall.io/normal/front/a/b/sol-ring.jpg";
 
@@ -320,6 +321,43 @@ describe("two commanders", () => {
     const sol = params({ id: deck.publicId!, cardId: await idOf(deck.id, "Sol Ring") });
     expect((await removeCard(jsonRequest("/x", undefined, "DELETE"), sol)).status).toBe(204);
     expect(Object.keys(await boards(deck.id)).sort()).toEqual(["Kraum, Ludevic's Opus", "Tymna the Weaver"]);
+  });
+});
+
+describe("a deck's bracket in the list, before any scan", () => {
+  async function deckWith(format: string, deck: string[], pool: string[] = []) {
+    const user = await makeUser();
+    await signIn(user);
+    const d = await prisma.deck.create({ data: { name: "Mine", userId: user.id, format, publicId: `b-${user.id}-${Math.random().toString(36).slice(2)}` } });
+    const row = (name: string, board: string, i: number) => ({ deckId: d.id, scryfallId: `${d.id}-${board}-${i}`, name, imageUri: IMAGE, board });
+    await prisma.poolCard.createMany({ data: [...deck.map((n, i) => row(n, "deck", i)), ...pool.map((n, i) => row(n, "pool", i))] });
+    const mine = (await (await listDecks(jsonRequest("/api/decks"))).json()) as { name: string; bracket: number | null; scan: unknown }[];
+    return mine[0]!;
+  }
+  const CHANGERS = ["Rhystic Study", "Cyclonic Rift", "Demonic Tutor", "Smothering Tithe", "The One Ring"];
+
+  it("comes from the Game Changers on the decklist", async () => {
+    primeGameChangerCache(CHANGERS);
+    // None: Core. One to three: Upgraded. Four or more: Optimized.
+    expect(await deckWith("commander", ["Sol Ring", "Island"])).toMatchObject({ bracket: 2, scan: null });
+    expect(await deckWith("commander", ["Sol Ring", "Rhystic Study"])).toMatchObject({ bracket: 3 });
+    expect(await deckWith("commander", ["Rhystic Study", "Cyclonic Rift", "Demonic Tutor", "The One Ring"])).toMatchObject({ bracket: 4 });
+    // One only being considered isn't one the deck plays.
+    expect(await deckWith("commander", ["Sol Ring"], ["Rhystic Study", "Cyclonic Rift"])).toMatchObject({ bracket: 2 });
+    resetGameChangerCache();
+  });
+
+  it("is Commander's alone, and needs a list", async () => {
+    primeGameChangerCache(CHANGERS);
+    expect(await deckWith("modern", ["Rhystic Study"])).toMatchObject({ bracket: null });
+    expect(await deckWith("commander", [])).toMatchObject({ bracket: null });
+    resetGameChangerCache();
+  });
+
+  it("is left out while the Game Changer list isn't known", async () => {
+    // A cold process (the lookup fails here: there's no network).
+    resetGameChangerCache();
+    expect(await deckWith("commander", ["Rhystic Study"])).toMatchObject({ bracket: null });
   });
 });
 

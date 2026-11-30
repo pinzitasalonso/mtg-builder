@@ -74,13 +74,25 @@ export function suggestedBracket(gameChangers: number, twoCardCombo = false): Br
 }
 
 /**
+ * The bracket a list's Game Changers alone put it in, as a number: what a
+ * deck shows before it has a scan. A two-card combo or a Score can raise it;
+ * nothing lowers it. Null when the list of Game Changers isn't known (an
+ * empty one is a lookup that failed, not a year with none).
+ */
+export function bracketByGameChangers(cards: Pick<InsightCard, "name" | "board">[], gameChangerKeys: Set<string> | null | undefined): { bracket: number; gameChangers: number } | null {
+  if (!gameChangerKeys?.size) return null;
+  const gameChangers = countGameChangers(cards, gameChangerKeys);
+  return { bracket: BRACKET_NUMBER[suggestedBracket(gameChangers)], gameChangers };
+}
+
+/**
  * How many DISTINCT Game Changers are on the decklist.
  *
  * Distinct, not copies — the bracket counts cards, and in a singleton format
  * the two only differ for basic lands. The pool is excluded: a Game Changer
  * you are considering is not one you are playing.
  */
-export function countGameChangers(cards: InsightCard[], gameChangerKeys: Set<string>): number {
+export function countGameChangers(cards: Pick<InsightCard, "name" | "board">[], gameChangerKeys: Set<string>): number {
   const seen = new Set<string>();
   for (const card of cards) {
     if (card.board !== "deck") continue;

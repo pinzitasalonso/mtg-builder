@@ -5115,6 +5115,20 @@ button.st-tile { cursor: pointer; }
   transition: transform 0.14s;
 }
 .deck-score-pill:hover { transform: translateY(-1px); }
+/* "GC" beside a card's name: a Game Changer. Dark behind light, so it
+   reads on any deck's ground. */
+.gc-tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.5);
+  color: var(--gold);
+  font-family: var(--font-ui);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 15px;
+  letter-spacing: 0.06em;
+}
 .deck-score-pill span { padding: 0 9px; font-weight: 600; background: #f4f0e6; }
 .deck-score-pill span:first-child:not(:last-child) { font-weight: 800; }
 
