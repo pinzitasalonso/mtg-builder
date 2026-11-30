@@ -123,8 +123,11 @@ export interface Choice {
   /** discard: a card from your hand. sacrifice: one of your permanents.
       put: a permanent card from your hand onto the battlefield (The
       Ur-Dragon). attach: the creature your Aura (or Equipment) goes on. imprint: a
-      nonartifact, nonland card from your hand, exiled with Chrome Mox. */
-  kind: "discard" | "sacrifice" | "put" | "attach" | "imprint";
+      nonartifact, nonland card from your hand, exiled with Chrome Mox.
+      begin: before the first turn, a card of your opening hand that may
+      begin the game on the battlefield (`card`): you pick the card itself
+      (a Leyline), or the card you exile for it (Gemstone Caverns: `exile`). */
+  kind: "discard" | "sacrifice" | "put" | "attach" | "imprint" | "begin";
   /** The card asking, for the prompt. */
   source: string;
   /** Who controls it. */
@@ -153,6 +156,10 @@ export interface Choice {
   card?: number;
   /** A discard at the end of your turn, down to seven cards. */
   cleanup?: boolean;
+  /** begin: it costs a card exiled from your hand, and the cards of your
+      opening hand you've already answered for. */
+  exile?: boolean;
+  asked?: number[];
   /** A Treasure spell's extra cost (Big Score's discard, Deadly Dispute's
       sacrifice): what it does once the cost is paid. */
   then?: { draw: number; treasures: number };

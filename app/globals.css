@@ -1361,6 +1361,17 @@ button {
   padding: 10px 24px;
   font-size: 14.5px;
 }
+/* Before the first turn: the card that may begin the game on the
+   battlefield, shown large, with the question under it. */
+.pt-open-card {
+  position: relative;
+  flex: none;
+  width: clamp(120px, 14vw, 190px);
+  aspect-ratio: 5 / 7;
+  border-radius: 4.8% / 3.5%;
+  overflow: hidden;
+  box-shadow: 0 18px 44px -18px rgba(0, 0, 0, 0.9);
+}
 .pt-open-hint {
   margin: 0;
   font-size: 12.5px;
@@ -4160,7 +4171,8 @@ button {
     margin: 0 5px 0 0;
     font-size: 13.5px;
   }
-  .pt-table .pt-open-hint {
+  .pt-table .pt-open-hint,
+  .pt-table .pt-open-card {
     display: none;
   }
   .pt-table .pt-hand[data-up] .pt-hand-cards {

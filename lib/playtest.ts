@@ -60,6 +60,9 @@ export interface PlayCard {
   loyalty?: number;
   /** Chrome Mox: the colours of the card exiled with it. */
   imprint?: string[];
+  /** Gemstone Caverns began the game on the battlefield: its luck counter
+      (any colour, where without it the land makes {C}). */
+  luck?: boolean;
   /** Age counters, for a cumulative upkeep (Mystic Remora). */
   age?: number;
   /** Burden counters (The One Ring): cards drawn each time it's tapped,
@@ -251,6 +254,7 @@ export function moveCard(
     delete card.exileAtEnd;
     delete card.loyalty;
     delete card.imprint;
+    delete card.luck;
     delete card.age;
     delete card.burden;
     // A copy is itself again.

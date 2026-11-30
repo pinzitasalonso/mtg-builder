@@ -96,6 +96,10 @@ export function manaSources(side: PlaytestState, book: CardBook, turn: number, e
       const legends = side.battlefield.filter((x) => /\bLegendary\b/.test(typeOf(x)) && /\b(Creature|Planeswalker)\b/.test(typeOf(x)));
       colors = [...new Set(legends.flatMap((x) => colorsOfCost(infoOf(book, x))))];
     } else if (made.from === "imprint") colors = c.imprint ?? [];
+    // Gemstone Caverns makes any colour only with its luck counter, which
+    // it has when it began the game on the battlefield. Played as a land,
+    // it's {C}.
+    if (!c.luck && /\bhas a luck counter on it, instead add one mana of any color\b/i.test(info?.oracleText ?? "")) colors = ["C"];
     if (!colors.length) continue;
     const amount = made.per ? count(made.per) - (made.input ?? 0) : made.amount;
     if (amount <= 0) continue;

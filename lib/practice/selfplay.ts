@@ -9,7 +9,7 @@
 
 import { aiMulligan, fallbackPlan } from "./ai";
 import type { DeckCombo } from "./combos";
-import { aiEndStep, aiGraveyardCasts, applyAction, availableMana, castable, declareAttackers, endTurn, manaAhead, newGame, parseCardId, resolveCombat, setBlocks, type DeckCard } from "./game";
+import { aiOpeners, aiEndStep, aiGraveyardCasts, applyAction, availableMana, castable, declareAttackers, endTurn, manaAhead, newGame, parseCardId, resolveCombat, setBlocks, type DeckCard } from "./game";
 import { manaSummary } from "./mana";
 import type { CardBook, PracticeGame } from "./types";
 
@@ -109,7 +109,9 @@ export function selfplay(deck: SelfplayDeck, seed: number, turns = 10): Selfplay
       shuffle,
     });
     const opp = aiMulligan(g.sides.opp, book);
-    g = { ...g, sides: { ...g.sides, opp } };
+    // Before the first turn: a card that may begin the game on the
+    // battlefield does (the player is first here, so Gemstone Caverns can).
+    g = aiOpeners({ ...g, sides: { ...g.sides, opp } }, book);
     const out: SelfplayGame = { seed, opening: opp.hand.map((c) => c.name), mulligans: opp.mulligans, wonOn: null, how: "", turns: [] };
     // The player's first turn: nothing.
     g = endTurn(g, book);

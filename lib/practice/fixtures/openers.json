@@ -1,0 +1,33 @@
+[
+ {
+  "name": "Gemstone Caverns",
+  "imageUri": "",
+  "typeLine": "Legendary Land",
+  "manaCost": "",
+  "manaValue": 0,
+  "oracleText": "If this card is in your opening hand and you're not the starting player, you may begin the game with Gemstone Caverns on the battlefield with a luck counter on it. If you do, exile a card from your hand.\n{T}: Add {C}. If Gemstone Caverns has a luck counter on it, instead add one mana of any color.",
+  "power": null,
+  "toughness": null,
+  "keywords": [],
+  "producedMana": [
+   "B",
+   "C",
+   "G",
+   "R",
+   "U",
+   "W"
+  ]
+ },
+ {
+  "name": "Leyline of Anticipation",
+  "imageUri": "",
+  "typeLine": "Enchantment",
+  "manaCost": "{2}{U}{U}",
+  "manaValue": 4,
+  "oracleText": "If this card is in your opening hand, you may begin the game with it on the battlefield.\nYou may cast spells as though they had flash.",
+  "power": null,
+  "toughness": null,
+  "keywords": [],
+  "producedMana": []
+ }
+]
