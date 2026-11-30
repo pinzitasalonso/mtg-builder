@@ -41,6 +41,7 @@ import {
   suggestedBracket,
   type InsightCard,
 } from "@/lib/deck-insight";
+import { loadGameChangers } from "@/lib/gamechangers-client";
 import type { ComboResult } from "@/lib/combos";
 
 interface GameRow {
@@ -95,10 +96,7 @@ export function useDeckInsight(deckId: string, cards: InsightCard[]): DeckInsigh
 
   useEffect(() => {
     let live = true;
-    fetch("/api/gamechangers")
-      .then((r) => (r.ok ? r.json() : { names: [] }))
-      .then((b) => live && setGameChangers(new Set(b.names ?? [])))
-      .catch(() => live && setGameChangers(new Set()));
+    void loadGameChangers().then((names) => live && setGameChangers(names));
     return () => {
       live = false;
     };

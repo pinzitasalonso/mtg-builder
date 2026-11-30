@@ -46,6 +46,8 @@ interface Deck {
   _count: { cards: number };
   /** The last scan, summarised; null (or absent, in an older cached list) when never scanned. */
   scan?: ScanSummary | null;
+  /** A Commander deck's bracket by the Game Changers on its list (1–5). */
+  bracket?: number | null;
   /** The commander's stored scan, when the deck holds its commander. */
   cover?: string | null;
 }
@@ -906,7 +908,9 @@ function DeckTile({ deck, index, onOpen, onDelete, onDuplicate, onPin }: { deck:
   const scan = deck.scan ?? null;
   const isCommander = deck.format.toLowerCase() === "commander";
   // Brackets are Commander's; another format's deck shows only its Score.
-  const bracket = isCommander ? scan?.bracket ?? null : null;
+  // The scan's bracket, or the one the list's Game Changers give it: those
+  // can only raise a scan's, and they give a deck with no scan one too.
+  const bracket = isCommander ? Math.max(scan?.bracket ?? 0, deck.bracket ?? 0) || null : null;
   // One line under the commander: the format when it isn't Commander, and
   // before a scan, how far along an unfinished list is — the count only
   // matters while a deck is being built. The bracket and the Score are the pill on the art;
@@ -959,9 +963,9 @@ function DeckTile({ deck, index, onOpen, onDelete, onDuplicate, onPin }: { deck:
             {/* The last scan, as one pill: the bracket in its tint, joined to
                 the Score. A deck in another format has no bracket, so its
                 pill is the Score alone. */}
-            {scan && (
+            {(scan || bracket) && (
               <span
-                title={`${bracket ? `Bracket ${bracket}, ` : ""}Score ${scan.label}, as of its last scan`}
+                title={scan ? `${bracket ? `Bracket ${bracket}, ` : ""}Score ${scan.label}, as of its last scan` : `Bracket ${bracket}, by the Game Changers on its list`}
                 style={{
                   position: "absolute",
                   bottom: 10,
@@ -977,7 +981,7 @@ function DeckTile({ deck, index, onOpen, onDelete, onDuplicate, onPin }: { deck:
                 }}
               >
                 {bracket && <span style={{ background: BRACKET_TINT[bracket], fontWeight: 800, padding: "0 9px" }}>B{bracket}</span>}
-                <span style={{ background: "#F4F0E6", fontWeight: 600, padding: "0 10px" }}>{scan.label}</span>
+                {scan && <span style={{ background: "#F4F0E6", fontWeight: 600, padding: "0 10px" }}>{scan.label}</span>}
               </span>
             )}
           </div>

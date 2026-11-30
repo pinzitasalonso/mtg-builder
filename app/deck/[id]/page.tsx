@@ -38,6 +38,8 @@ import { PoolEntry, Board, copiesHeld, poolByName, resolveAndAdd, moveCard, dele
 import { canBeCommander, copiesByText, copyLimit, isBackground, isCommanderName, pairProblem, singletonCapped } from "@/lib/format";
 import { applyPending, flushQueue, pendingFor } from "@/lib/offline-queue";
 import { cardWarnings } from "@/lib/legality";
+import { BRACKET_LABEL, BRACKET_NUMBER, bracketByGameChangers, nameKey, type Bracket } from "@/lib/deck-insight";
+import { useGameChangers } from "@/lib/gamechangers-client";
 import { getIdentityTheme } from "@/lib/identity-theme";
 import { tryFetchCollection } from "@/lib/collection-client";
 import { peek, remember } from "@/lib/client-cache";
@@ -317,6 +319,9 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
   ///
   /// Opens on the deck, like iOS — you open a deck to look at the deck.
   const [pane, setPane] = useState<Pane>("deck");
+  // The Game Changers, for a Commander deck: its bracket before any scan,
+  // and the mark on each one in the list.
+  const gameChangers = useGameChangers(!!deck && deck.format.toLowerCase() === "commander");
 
   /// The assistant lives in a sheet now, the way the iOS deck page opens it.
   /// It used to be a panel wedged between the hero and the panes, which cost
@@ -991,6 +996,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
             owned={ownedSet.has(c.name.toLowerCase())}
             warning={warningOf(c)}
             removable={canEdit && !isCommander(c)}
+            gameChanger={isGameChanger(c)}
             onOpen={() => { setRowPreview(null); openCard(c); }}
             onRemove={() => { setRowPreview(null); removeCard(c.dbId); }}
             onPreview={(rect) => setRowPreview(rect ? { card: c, rect } : null)}
@@ -1000,7 +1006,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
     ) : (
       <div style={deckTileGrid}>
         {cards.map((c) => (
-          <DeckCardTile key={c.dbId} card={c} owned={ownedSet.has(c.name.toLowerCase())} warning={warningOf(c)} removable={canEdit && !isCommander(c)} onOpen={() => openCard(c)} onRemove={() => removeCard(c.dbId)} onQty={!canEdit || isCommander(c) || singletonCapped(deck?.format ?? "commander", c.typeLine, c.oracleText, c.legalities) ? undefined : (n) => setCopies(c, n)} maxQty={roomFor(c)} limitQty={limitFor(c)} />
+          <DeckCardTile key={c.dbId} card={c} owned={ownedSet.has(c.name.toLowerCase())} warning={warningOf(c)} removable={canEdit && !isCommander(c)} gameChanger={isGameChanger(c)} onOpen={() => openCard(c)} onRemove={() => removeCard(c.dbId)} onQty={!canEdit || isCommander(c) || singletonCapped(deck?.format ?? "commander", c.typeLine, c.oracleText, c.legalities) ? undefined : (n) => setCopies(c, n)} maxQty={roomFor(c)} limitQty={limitFor(c)} />
         ))}
       </div>
     );
@@ -1044,6 +1050,16 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
   }, [openAsk, deckCards.length, assistant.available]);
   const plan = usePlan();
   const isCommanderFormat = (deck?.format ?? "commander").toLowerCase() === "commander";
+  const isGameChanger = (c: { name: string }) => isCommanderFormat && !!gameChangers?.has(nameKey(c.name));
+  // The bracket the list's Game Changers put it in. A scan's bracket is of
+  // the list as it was scanned: Game Changers added since can only raise it.
+  const byChangers = isCommanderFormat && deckCards.length > 0 ? bracketByGameChangers(pool, gameChangers) : null;
+  const bracketNow = Math.max(deck?.scan?.bracket ?? 0, byChangers?.bracket ?? 0) || null;
+  const bracketName = (n: number) => BRACKET_LABEL[(Object.keys(BRACKET_NUMBER) as Bracket[]).find((b) => BRACKET_NUMBER[b] === n) ?? "core"];
+  const openStats = () => {
+    setPane("stats");
+    requestAnimationFrame(() => document.querySelector(".deck-panes")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   // What stands in for the commander's card when there is no commander.
   // The same card the home tile and the link preview show (lib/deck-face.ts).
   const faceCard = deck?.commander ? null : deckFace(null, deckCards);
@@ -1284,19 +1300,31 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                 {/* The last scan, as the home tile shows it: the bracket in its
                     tint, joined to the Score. It opens the Stats pane, where
                     the Score is explained. */}
-                {deck?.scan && (
+                {deck?.scan ? (
                   <button
                     type="button"
                     className="deck-score-pill"
-                    title={`${isCommanderFormat && deck.scan.bracket ? `Bracket ${deck.scan.bracket}, ` : ""}Score ${deck.scan.label}. See how it was counted.`}
-                    onClick={() => {
-                      setPane("stats");
-                      requestAnimationFrame(() => document.querySelector(".deck-panes")?.scrollIntoView({ behavior: "smooth", block: "start" }));
-                    }}
+                    title={`${isCommanderFormat && bracketNow ? `Bracket ${bracketNow}, ` : ""}Score ${deck.scan.label}. See how it was counted.`}
+                    onClick={openStats}
                   >
-                    {isCommanderFormat && deck.scan.bracket && <span style={{ background: BRACKET_TINT[deck.scan.bracket] }}>B{deck.scan.bracket}</span>}
+                    {isCommanderFormat && bracketNow && <span style={{ background: BRACKET_TINT[bracketNow] }}>B{bracketNow}</span>}
                     <span>Score {deck.scan.label}</span>
                   </button>
+                ) : (
+                  // No scan yet: a Commander deck still has a bracket, from
+                  // the Game Changers on its list. The pill says what was
+                  // counted, because a combo or a scan can raise it.
+                  byChangers && (
+                    <button
+                      type="button"
+                      className="deck-score-pill"
+                      title={`Bracket ${byChangers.bracket} (${bracketName(byChangers.bracket)}), by the Game Changers on the list. A two-card combo or a scan can raise it.`}
+                      onClick={openStats}
+                    >
+                      <span style={{ background: BRACKET_TINT[byChangers.bracket] }}>B{byChangers.bracket}</span>
+                      <span>{byChangers.gameChangers === 0 ? "No Game Changers" : `${byChangers.gameChangers} Game Changer${byChangers.gameChangers === 1 ? "" : "s"}`}</span>
+                    </button>
+                  )
                 )}
                 {(deck?.gamesPlayed ?? 0) > 0 && (
                   <span className="id-mono" title="Game-night record — wins–losses" style={{ fontSize: 12.5, color: "var(--gold)", padding: "3px 10px", borderRadius: 999, background: "var(--w-fill)", border: "1px solid var(--w-line)" }}>
@@ -1704,6 +1732,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                   card={card}
                   owned={ownedSet.has(card.name.toLowerCase())}
                   warning={warningOf(card)}
+                  gameChanger={isGameChanger(card)}
                   onOpen={() => startReview(card)}
                   trailing={
                     <button className="id-add" title="Add to deck" aria-label={`Add ${card.name} to the deck`} onClick={(e) => { e.stopPropagation(); moveTo(card.dbId, "deck"); }}>+</button>
@@ -2042,6 +2071,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
           card={sheetCard}
           canEdit={canEdit}
           isCommander={isCommander(sheetCard)}
+          gameChanger={isGameChanger(sheetCard)}
           owned={ownedCopies.get(sheetCard.name.toLowerCase()) ?? null}
           warning={warningOf(sheetCard)}
           canSetQty={!singletonCapped(deck?.format ?? "commander", sheetCard.typeLine, sheetCard.oracleText, sheetCard.legalities)}
@@ -2316,11 +2346,14 @@ function DeckCardTile({
   onQty,
   maxQty = Infinity,
   limitQty,
+  gameChanger,
 }: {
   card: PoolCard;
   owned?: boolean;
   warning?: string;
   removable: boolean;
+  /** One of the cards Commander's brackets count: marked beside its name. */
+  gameChanger?: boolean;
   onOpen?: () => void;
   onRemove: () => void;
   /** Set the copy count — provided only where more than one copy is allowed
@@ -2457,8 +2490,18 @@ function DeckCardTile({
           </span>
         )}
         <span style={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.25, color: "var(--w-1)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{card.name}</span>
+        {gameChanger && <GcTag />}
       </div>
     </div>
+  );
+}
+
+/* "GC": a Game Changer, one of the cards Commander's brackets count. */
+function GcTag() {
+  return (
+    <span className="gc-tag" title="Game Changer: Commander's brackets count these" aria-label="Game Changer">
+      GC
+    </span>
   );
 }
 
@@ -2472,6 +2515,7 @@ function DeckCardRow({
   owned,
   warning,
   removable,
+  gameChanger,
   onOpen,
   onRemove,
   onPreview,
@@ -2480,6 +2524,7 @@ function DeckCardRow({
   owned?: boolean;
   warning?: string;
   removable: boolean;
+  gameChanger?: boolean;
   onOpen: () => void;
   onRemove: () => void;
   onPreview: (rect: DOMRect | null) => void;
@@ -2496,6 +2541,7 @@ function DeckCardRow({
       <div className="deck-row-line">
         <span className="id-mono deck-row-qty">{card.quantity}</span>
         <span className="deck-row-name">{card.name}</span>
+        {gameChanger && <GcTag />}
         {owned && (
           <Check size={13} strokeWidth={3} color="#4ecb8f" style={{ flex: "none" }} aria-label="In your collection">
             <title>In your collection</title>
@@ -2554,12 +2600,15 @@ function IdCardLine({
   card,
   owned,
   warning,
+  gameChanger,
   onOpen,
   trailing,
 }: {
   card: PoolCard;
   owned?: boolean;
   warning?: string;
+  /** A Game Changer you're considering: adding it can raise the bracket. */
+  gameChanger?: boolean;
   onOpen?: () => void;
   trailing?: React.ReactNode;
 }) {
@@ -2578,6 +2627,7 @@ function IdCardLine({
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           {card.quantity > 1 && <span style={{ fontSize: 12, fontWeight: 700, color: "var(--w-3)", flex: "none" }}>{card.quantity}×</span>}
           <span style={{ fontSize: 14, fontWeight: 700, color: "var(--w-1)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{card.name}</span>
+          {gameChanger && <GcTag />}
           {owned && <Check size={14} strokeWidth={3} color="#4ecb8f" style={{ flex: "none" }} aria-label="In your collection"><title>In your collection</title></Check>}
           {warning && (
             <button

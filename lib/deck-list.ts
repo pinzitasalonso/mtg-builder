@@ -7,6 +7,8 @@ import { deckFace } from "@/lib/deck-face";
 import prisma from "@/lib/prisma";
 import { newPublicId } from "@/lib/deck-id";
 import { scanSummary } from "@/lib/deck-analysis";
+import { bracketByGameChangers } from "@/lib/deck-insight";
+import { gameChangersIfWarm } from "@/lib/gamechangers";
 
 // One-time: assign an unguessable publicId to any deck created before this
 // column existed, so every deck has a stable URL. No-op once all are filled.
@@ -56,6 +58,14 @@ export async function tileDecks(decks: DeckRow[]) {
     for (const ch of c.colorIdentity) if ("WUBRG".includes(ch)) set.add(ch);
     colorsByDeck.set(c.deckId, set);
   }
+  // A Commander deck's bracket by the Game Changers on its list, so a deck
+  // that was never scanned has one too. Only when this process already has
+  // the list: home's first paint doesn't wait on Scryfall for it.
+  const changers = gameChangersIfWarm();
+  const bracketOf = (d: { id: number; format: string }) => {
+    if (d.format.toLowerCase() !== "commander" || !(deckCountByDeck.get(d.id) ?? 0)) return null;
+    return bracketByGameChangers(cardsByDeck.get(d.id) ?? [], changers)?.bracket ?? null;
+  };
   // The last scan travels as its summary (Score and bracket, for the deck's
   // tile), not as the stored JSON: the full scan is several KB a deck, and
   // both clients read it from /scan on the deck's own page.
@@ -64,6 +74,7 @@ export async function tileDecks(decks: DeckRow[]) {
     _count: { cards: deckCountByDeck.get(d.id) ?? 0 },
     colors: ["W", "U", "B", "R", "G"].filter((ch) => colorsByDeck.get(d.id)?.has(ch)),
     scan: scanSummary(analysis),
+    bracket: bracketOf(d),
     cover: coverByDeck.get(d.id) ?? null,
   }));
 }

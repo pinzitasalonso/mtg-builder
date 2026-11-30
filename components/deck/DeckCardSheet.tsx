@@ -30,6 +30,7 @@ export default function DeckCardSheet({
   card,
   canEdit,
   isCommander,
+  gameChanger,
   owned,
   warning,
   canSetQty,
@@ -43,6 +44,8 @@ export default function DeckCardSheet({
   canEdit: boolean;
   /** The commander stays on the deck board and can't be removed here. */
   isCommander: boolean;
+  /** One of the cards Commander's brackets count. */
+  gameChanger?: boolean;
   owned: OwnedCopy | null;
   /** Legality warnings, joined. */
   warning?: string;
@@ -153,6 +156,7 @@ export default function DeckCardSheet({
             {/* What it is to you: in your collection, the printing, the price. */}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {isCommander && <Chip>Commander</Chip>}
+              {gameChanger && <Chip>Game Changer</Chip>}
               {card.role && <Chip>{card.role}</Chip>}
               {owned ? (
                 <Chip tone="good">
