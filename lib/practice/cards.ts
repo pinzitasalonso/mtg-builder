@@ -240,6 +240,20 @@ export function manaOutput(info: CardInfo | undefined, typeLine: string | null, 
   return null;
 }
 
+/** A card that may begin the game on the battlefield from an opening hand
+    (rule 103.6): a Leyline, or Gemstone Caverns for a player who isn't
+    first, which comes with a luck counter and costs a card exiled from the
+    hand. */
+export interface Opener {
+  notFirst: boolean;
+  luck: boolean;
+  exile: boolean;
+}
+export function openerOf(info: CardInfo | undefined): Opener | null {
+  const m = /\bin your opening hand( and you're not the starting player)?, you may begin the game with [^.]+? on the battlefield( with a luck counter on it)?\.( If you do, exile a card from your hand\.)?/i.exec(frontText(info));
+  return m ? { notFirst: !!m[1], luck: !!m[2], exile: !!m[3] } : null;
+}
+
 /** "enters tapped" without an "unless" escape. A shock land ("you may pay
     2 life") doesn't: the AI pays (shockLife). */
 export const entersTapped = (info: CardInfo | undefined, ownTurn?: number) => {

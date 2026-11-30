@@ -23,6 +23,8 @@ import { comboHeadline, type DeckCombo } from "@/lib/practice/combos";
 import { canPayNextTax, declineTax, payTax, playerDraws, concede,
   addCounters,
   adjustLife,
+  aiOpeners,
+  askOpener,
   aiEndStep,
   addLoyalty,
   aiGraveyardCasts,
@@ -205,6 +207,9 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
   useEffect(() => {
     if (!game || !setup) return;
     if (game.winner) clearSaved(deckId);
+    // (Not while a card that may begin on the battlefield is being asked
+    // about: a reload goes back to the hand, to be kept again.)
+    else if (game.choice?.kind === "begin") return;
     else if (mode === "mulligan" || (mode === "main" && game.active === "you")) storeSaved(deckId, { setup, game, as: mode, option: lastOpponent.current });
   }, [game, setup, mode, deckId]);
 
@@ -350,9 +355,17 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
     setHistory((h) => h.slice(0, -1));
   };
 
-  function keep() {
-    if (!game || game.sides.you.toBottom > 0) return;
-    const g = startTurn(game, book);
+  async function keep() {
+    if (!game || !setup || game.sides.you.toBottom > 0 || game.choice) return;
+    // Before the first turn: a card that may begin the game on the
+    // battlefield (a Leyline, Gemstone Caverns). The opponent's are the
+    // table's to decide; yours are asked for one at a time.
+    let g = askOpener(aiOpeners(game, book, setup.combos ?? []), book);
+    while (g.choice && !g.winner) {
+      g = await waitChoice(g);
+      if (!alive.current) return;
+    }
+    g = startTurn(g, book);
     setGame(g);
     setHistory([]);
     if (g.active === "opp") void runAi(g);
@@ -1121,6 +1134,10 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
   // The opening hand, read: its lands, its ramp, what it casts early.
   const opening = mode === "mulligan" ? readHand(you.hand, book, deckColorsOf([...you.hand, ...you.library, ...you.command], book)) : null;
   const takeMulligan = () => act((g) => withYourSide(g, (s) => mulligan(s)));
+  // After Keep: the card of your hand the table is asking about, which may
+  // begin the game on the battlefield.
+  const beginning = mode === "mulligan" && game.choice?.kind === "begin" && game.choice.card !== undefined ? game.choice : null;
+  const beginningCard = beginning ? (findCard(game, beginning.card!)?.card ?? null) : null;
   // Said before the match starts: the opponent's instants and sorceries the
   // table can't carry out by itself (lib/practice/coverage.ts).
   const unknown = mode === "mulligan" ? unknownSpells([...opp.library, ...opp.hand, ...opp.command, ...opp.battlefield, ...opp.graveyard, ...opp.exile], book) : [];
@@ -1211,7 +1228,11 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
   const tax = game.taxes?.[0] ?? null;
   const choicePrompt = game.choice
     ? `${game.choice.source}: ${
-        game.choice.kind === "discard"
+        game.choice.kind === "begin"
+          ? game.choice.exile
+            ? "it may begin the game on the battlefield. Tap a card in your hand to exile for it"
+            : "it may begin the game on the battlefield"
+          : game.choice.kind === "discard"
           ? game.choice.cleanup
             ? `you have ${you.hand.length} cards. Discard down to seven: choose a card`
             : game.choice.only === "land"
@@ -1309,12 +1330,27 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
               {/* On a wide screen these two sit under the read of the hand,
                   in the middle of the table. A phone keeps them here, under
                   the thumb. */}
-              <button type="button" className="pt-btn pt-btn-gold pt-open-dupe" onClick={keep} disabled={you.toBottom > 0}>
-                Keep
-              </button>
-              <button type="button" className="pt-btn pt-open-dupe" onClick={takeMulligan} disabled={you.mulligans >= 6}>
-                Mulligan{you.mulligans ? ` (${you.mulligans})` : ""}
-              </button>
+              {beginning ? (
+                <>
+                  {!beginning.exile && (
+                    <button type="button" className="pt-btn pt-btn-gold pt-open-dupe" onClick={() => choose(beginning.card!)}>
+                      Begin with it
+                    </button>
+                  )}
+                  <button type="button" className="pt-btn pt-open-dupe" onClick={decline}>
+                    Keep it in hand
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="pt-btn pt-btn-gold pt-open-dupe" onClick={keep} disabled={you.toBottom > 0}>
+                    Keep
+                  </button>
+                  <button type="button" className="pt-btn pt-open-dupe" onClick={takeMulligan} disabled={you.mulligans >= 6}>
+                    Mulligan{you.mulligans ? ` (${you.mulligans})` : ""}
+                  </button>
+                </>
+              )}
             </>
           )}
           {mode === "main" && yourTurn && (
@@ -1471,7 +1507,9 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
             </div>
           )}
           {/* A choice waiting on you (Kefka's discard, a sacrifice). */}
-          {choicePrompt && (
+          {/* (A card that may begin the game on the battlefield is asked
+              about in the middle of the table, not here.) */}
+          {choicePrompt && !beginning && (
             <div className="pt-choice" role="status">
               {choicePrompt}
               {game.choice?.decline && (
@@ -1543,7 +1581,35 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
               {/* Before the first turn the table is the hand's: what it
                   holds, and whether to keep it. (The stylesheet puts the
                   two sides away until the game starts.) */}
-              {opening && (
+              {/* You kept. A card of the hand that may begin the game on the
+                  battlefield is asked about first, one at a time. */}
+              {opening && beginning && (
+                <div className="pt-open pt-open-begin" aria-live="polite">
+                  <div className="pt-open-label">Before the first turn</div>
+                  {beginningCard && (
+                    <div className="pt-open-card">
+                      <CardArt name={beginningCard.name} src={beginningCard.imageUri || undefined} prefer="src" version="normal" loading="eager" radius={0} style={{ position: "absolute", inset: 0 }} />
+                    </div>
+                  )}
+                  <p className="pt-open-call">
+                    <b>{beginning.source}</b>{" "}
+                    {beginning.exile
+                      ? "It may begin the game on the battlefield, with a luck counter that makes it any colour. Tap a card in your hand to exile for it."
+                      : "It may begin the game on the battlefield."}
+                  </p>
+                  <div className="pt-open-actions">
+                    {!beginning.exile && (
+                      <button type="button" className="pt-btn pt-btn-gold" onClick={() => choose(beginning.card!)}>
+                        Begin with it
+                      </button>
+                    )}
+                    <button type="button" className="pt-btn" onClick={decline}>
+                      Keep it in hand
+                    </button>
+                  </div>
+                </div>
+              )}
+              {opening && !beginning && (
                 <OpeningRead read={opening} mulligans={you.mulligans} owed={you.toBottom}>
                   <div className="pt-open-actions">
                     <button type="button" className="pt-btn pt-btn-gold" onClick={keep} disabled={you.toBottom > 0}>

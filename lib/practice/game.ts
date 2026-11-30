@@ -44,6 +44,7 @@ import {
   noncombatDrawOf,
   noncombatImpulseOf,
   imprintsFromHand,
+  openerOf,
   indestructibleOnYourTurn,
   infoOf,
   isBlue,
@@ -2602,6 +2603,9 @@ export function choiceTargets(g: PracticeGame, book: CardBook): number[] {
       return you.hand.filter((x) => c.only !== "land" || isLand(x)).map((x) => x.iid);
     case "imprint":
       return imprintable(g, "you", book).map((x) => x.iid);
+    case "begin":
+      // The card it costs (Gemstone Caverns), or the card itself (a Leyline).
+      return c.exile ? you.hand.filter((x) => x.iid !== c.card).map((x) => x.iid) : c.card !== undefined ? [c.card] : [];
     case "sacrifice":
       return you.battlefield.filter((x) => (c.types ? sharedTypes(book, x, c.types).length > 0 : sacrificable(book, x, c.what ?? "permanent"))).map((x) => x.iid);
     case "put":
@@ -2663,6 +2667,13 @@ export function resolveChoice(g0: PracticeGame, iid: number, book: CardBook): Pr
   const at = findCard(g0, iid)!;
   const g = structuredClone(g0);
   g.choice = null;
+  if (choice.kind === "begin") {
+    const opener = choice.card !== undefined ? findCard(g, choice.card) : null;
+    if (opener?.zone === "hand") beginWith(g, "you", opener.card, choice.exile ? at.card : null, book);
+    nextOpener(g, [...(choice.asked ?? []), ...(choice.card !== undefined ? [choice.card] : [])], book);
+    checkState(g, book);
+    return g;
+  }
   if (choice.kind === "discard") {
     moveTo(g, iid, "graveyard");
     say(g, "you", `You discard ${at.card.name}${choice.card !== undefined ? ` for ${choice.source}` : ""}.`);
@@ -2712,8 +2723,78 @@ export function declineChoice(g0: PracticeGame, book: CardBook): PracticeGame {
     say(g, "you", `You discard no land: ${c.source} goes to the graveyard.`);
   }
   if (c.kind === "imprint") say(g, "you", `You exile nothing with ${c.source}: it makes no mana.`);
+  // It stays in your hand; on to the next card that may begin on the battlefield.
+  if (c.kind === "begin") nextOpener(g, [...(c.asked ?? []), ...(c.card !== undefined ? [c.card] : [])], book);
   checkState(g, book);
   return g;
+}
+
+// ── Before the first turn ───────────────────────────────────────────────
+
+/** The cards of a seat's opening hand that may begin the game on the
+    battlefield now (rule 103.6): a Leyline; Gemstone Caverns for the
+    player who isn't first, with another card in hand to exile for it. */
+export function openersOf(g: PracticeGame, seat: Seat, book: CardBook): PlayCard[] {
+  const hand = g.sides[seat].hand;
+  return hand.filter((c) => {
+    const o = openerOf(infoOf(book, c));
+    return !!o && (!o.notFirst || g.first !== seat) && (!o.exile || hand.length > 1);
+  });
+}
+
+/** A card begins the game on the battlefield. It isn't cast or played: no
+    land drop is used, and nothing answers it. What it costs is exiled. */
+function beginWith(g: PracticeGame, seat: Seat, card: PlayCard, exiled: PlayCard | null, book: CardBook) {
+  const o = openerOf(infoOf(book, card));
+  moveTo(g, card.iid, "battlefield");
+  if (o?.luck) update(g, card.iid, (c) => ({ ...c, luck: true }));
+  if (exiled) moveTo(g, exiled.iid, "exile");
+  const cost = exiled ? `, and exile${seat === "you" ? "" : "s"} ${exiled.name}` : "";
+  say(g, seat, `${seat === "you" ? "You begin" : "The opponent begins"} the game with ${card.name} on the battlefield${o?.luck ? ", with a luck counter" : ""}${cost}.`);
+  if (!isLand(card)) entered(g, seat, card, book, { cast: false });
+}
+
+/** The opponent's own, decided by the table: every Leyline, and Gemstone
+    Caverns for the card its hand can best spare. Never a way to win or a
+    tutor, and never a land from a hand short of them: with nothing to
+    spare, the Caverns stays in its hand as a land. */
+export function aiOpeners(g0: PracticeGame, book: CardBook, combos: DeckCombo[] = []): PracticeGame {
+  if (!openersOf(g0, "opp", book).length) return g0;
+  const g = structuredClone(g0);
+  for (const card of openersOf(g, "opp", book)) {
+    const hand = g.sides.opp.hand;
+    if (!hand.some((c) => c.iid === card.iid)) continue;
+    const o = openerOf(infoOf(book, card))!;
+    let exiled: PlayCard | null = null;
+    if (o.exile) {
+      const lands = hand.filter((c) => isLand(c) && c.iid !== card.iid).length;
+      const spare = hand
+        .filter((c) => c.iid !== card.iid && !openerOf(infoOf(book, c)) && handWorth(c, book, combos) < 3 && (!isLand(c) || lands > 3))
+        // An answer or a body before a rock; of those, the dearest (the last it would cast).
+        .sort((a, b) => handWorth(a, book, combos) - handWorth(b, book, combos) || Number(isLand(a)) - Number(isLand(b)) || (infoOf(book, b)?.manaValue ?? 0) - (infoOf(book, a)?.manaValue ?? 0))[0];
+      if (!spare) continue;
+      exiled = spare;
+    }
+    beginWith(g, "opp", card, exiled, book);
+  }
+  checkState(g, book);
+  return g;
+}
+
+/** Ask the player about the next card of their opening hand that may begin
+    the game on the battlefield. With none to ask about, the game is as it
+    was (the same object). */
+export function askOpener(g0: PracticeGame, book: CardBook): PracticeGame {
+  if (g0.choice || !openersOf(g0, "you", book).length) return g0;
+  const g = structuredClone(g0);
+  nextOpener(g, [], book);
+  return g;
+}
+
+function nextOpener(g: PracticeGame, asked: number[], book: CardBook) {
+  const card = openersOf(g, "you", book).find((c) => !asked.includes(c.iid));
+  if (!card) return;
+  g.choice = { kind: "begin", source: card.name, by: "you", card: card.iid, exile: openerOf(infoOf(book, card))!.exile, asked, decline: "Keep it in hand" };
 }
 
 /** You activate your permanent's "each opponent sacrifices" ability: paid
