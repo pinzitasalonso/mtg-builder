@@ -39,5 +39,20 @@ export async function GET() {
     idle: smart.reduce((n, m) => n + m.idle, 0),
     known: smart.reduce((n, m) => n + m.known, 0),
   };
-  return NextResponse.json({ matches, summary });
+  // What players reported from a card's menu at the table, newest first.
+  const reported = await prisma.practiceTurn.findMany({
+    where: { source: "report" },
+    orderBy: { id: "desc" },
+    take: 40,
+    select: { id: true, createdAt: true, turn: true, data: true, game: { select: { id: true, label: true, bot: true, user: { select: { email: true } } } } },
+  });
+  const reports = reported.flatMap((r) => {
+    try {
+      const rep = (JSON.parse(r.data) as TurnTrace).report;
+      return rep ? [{ id: r.id, at: r.createdAt, turn: r.turn, game: r.game.id, opponent: r.game.label, bot: r.game.bot, email: r.game.user.email, card: rep.card, whose: rep.whose, zone: rep.zone, note: rep.note }] : [];
+    } catch {
+      return [];
+    }
+  });
+  return NextResponse.json({ matches, summary, reports });
 }

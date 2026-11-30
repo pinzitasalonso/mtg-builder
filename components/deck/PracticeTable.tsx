@@ -10,10 +10,11 @@ import type { OpponentOption } from "@/app/api/practice/opponents/route";
 import { PrimerMarkdown } from "@/components/deck/DeckPrimer";
 import OpponentPicker from "@/components/deck/OpponentPicker";
 import { CardArt } from "@/components/mtg";
-import { ActionMenu, HandToggle, LifeCounter, OpeningRead, Panel, PileZone, PtCard, RotateHint, ScryPanel, ZoomPreview, type MenuState, type Zoom, AttachGroup, TableTitle, LibraryOrderBar, orderLibrary, type LibraryOrder } from "@/components/deck/playtest-parts";
+import { ActionMenu, HandToggle, LifeCounter, OpeningRead, Panel, ReportProblem, PileZone, PtCard, RotateHint, ScryPanel, ZoomPreview, type MenuState, type Zoom, AttachGroup, TableTitle, LibraryOrderBar, orderLibrary, type LibraryOrder } from "@/components/deck/playtest-parts";
 import { bottomCard, byKind, draw, kindBreak, KIND_GAP, mulligan, turnOver, type PlayCard, type Zone } from "@/lib/playtest";
 import { aiMulligan, arrivalsPlan, chooseBlocks, fallbackPlan, spareManaPlan, winningTurn } from "@/lib/practice/ai";
 import { deckColorsOf, readHand } from "@/lib/practice/hand";
+import { unknownSpells } from "@/lib/practice/coverage";
 import { tutorOf, tutorSearch } from "@/lib/practice/spells";
 import { clearSaved, loadSaved, storeSaved, type SavedGame } from "@/lib/practice/save";
 import { canPlayAsLand, counterOf, edictOf, hasAltCost, infoOf, isBlue, isCreature, isInstantSpeed, isLand, searchAbility, searchOnCast, stats, wheelAbilityOf, type Search } from "@/lib/practice/cards";
@@ -211,6 +212,8 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
   const winner = game?.winner ?? null;
   const overTurn = game?.turn ?? 0;
   const gameId = setup?.id ?? null;
+  // A card the player is reporting a problem with (its menu's last line).
+  const [reporting, setReporting] = useState<{ card: PlayCard; seat: Seat; zone: Zone } | null>(null);
   useEffect(() => {
     if (!winner || !gameId || reported.current === gameId) return;
     reported.current = gameId;
@@ -1118,6 +1121,9 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
   // The opening hand, read: its lands, its ramp, what it casts early.
   const opening = mode === "mulligan" ? readHand(you.hand, book, deckColorsOf([...you.hand, ...you.library, ...you.command], book)) : null;
   const takeMulligan = () => act((g) => withYourSide(g, (s) => mulligan(s)));
+  // Said before the match starts: the opponent's instants and sorceries the
+  // table can't carry out by itself (lib/practice/coverage.ts).
+  const unknown = mode === "mulligan" ? unknownSpells([...opp.library, ...opp.hand, ...opp.command, ...opp.battlefield, ...opp.graveyard, ...opp.exile], book) : [];
   // An Equipment or an Aura sits tucked under what it's on (an opponent's
   // Aura on your creature too). On a land it keeps its own place: the
   // lands are a pile.
@@ -1654,8 +1660,28 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
               </>
             )}
           </div>
-          <div className="pt-zone-label">Last played</div>
-          {recent.length ? (
+          {/* Before the first turn there's nothing played to show: this
+              is where the table says what it can't do yet, and how to
+              tell us when it gets a card wrong. */}
+          {mode === "mulligan" && (
+            <div className="pt-note">
+              <div className="pt-zone-label">Before you start</div>
+              {unknown.length > 0 && (
+                <details open={unknown.length <= 6}>
+                  <summary>
+                    The table can’t cast {unknown.length} of the opponent’s spells by itself yet
+                  </summary>
+                  <p className="pt-note-cards">{unknown.join(" · ")}</p>
+                  <p>{setup.bot ? "The basic opponent leaves them in its hand." : "The opponent plays them as well as it can."}</p>
+                </details>
+              )}
+              <p>
+                See a card do the wrong thing? Open its <b>⋯</b> menu and pick <b>Report a problem</b>.
+              </p>
+            </div>
+          )}
+          {mode !== "mulligan" && <div className="pt-zone-label">Last played</div>}
+          {mode === "mulligan" ? null : recent.length ? (
             <div className="pt-side-stack">
               {recent.map((l, i) => {
                 const at = findCard(game, l.card!.iid);
@@ -1692,10 +1718,35 @@ export default function PracticeTable({ deckId, onClose, onSolo }: { deckId: str
 
       {menu &&
         createPortal(
-          <ActionMenu menu={menu} options={optionsFor(menu.card, menu.zone, menu.seat)} onPick={act} onClose={() => setMenu(null)} />,
+          <ActionMenu
+            menu={menu}
+            options={optionsFor(menu.card, menu.zone, menu.seat)}
+            onPick={act}
+            onClose={() => setMenu(null)}
+            onReport={
+              gameId
+                ? () => {
+                    setReporting({ card: menu.card, seat: menu.seat, zone: menu.zone });
+                    setMenu(null);
+                  }
+                : undefined
+            }
+          />,
           document.body
         )}
       {zoom && zoomLive && createPortal(<ZoomPreview zoom={zoom} onDismiss={() => setZoom(null)} />, document.body)}
+      {reporting && gameId && (
+        <ReportProblem
+          gameId={gameId}
+          card={reporting.card}
+          whose={reporting.seat}
+          zone={reporting.zone}
+          turn={game.turn}
+          // The table's last moves, the ones it kept from the player too.
+          log={game.log.slice(-40).map((l) => (l.hidden ? `(not shown) ${l.text}` : l.text))}
+          onClose={() => setReporting(null)}
+        />
+      )}
 
       {pile && (
         <Panel

@@ -282,9 +282,23 @@ interface PracticeMatch {
   known: number;
   bySource: Record<string, number>;
 }
+interface PracticeReport {
+  id: number;
+  at: string;
+  turn: number;
+  game: string;
+  opponent: string;
+  bot: boolean;
+  email: string;
+  card: string;
+  whose: "you" | "opp";
+  zone: string;
+  note: string;
+}
 interface PracticeData {
   matches: PracticeMatch[];
   summary: { matches: number; medianEndTurn: number | null; idle: number; known: number };
+  reports?: PracticeReport[];
 }
 
 /** The latest practice matches, with what their kept turns say: how long
@@ -309,6 +323,38 @@ function PracticeMatches() {
       : "No finished smart-opponent match has its turns kept yet. They're kept from now on, for 45 days.";
   return (
     <Section id="practice" title="Practice matches" note={note}>
+      {/* What players reported from a card's menu ("Report a problem"):
+          the card, their note, and the match to read it in. */}
+      {data?.reports?.length ? (
+        <Card style={{ padding: 0, overflow: "hidden", marginBottom: 16 }}>
+          <div style={{ padding: "12px 14px 4px", fontSize: 11, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--w-3)" }}>Problems reported from the table · {data.reports.length}</div>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <tbody>
+                {data.reports.map((r) => (
+                  <tr key={r.id}>
+                    <td style={td}>{ago(r.at)}</td>
+                    <td style={{ ...td, color: "var(--w-1)", fontWeight: 700 }}>
+                      {r.card}
+                      <span style={{ fontWeight: 400, color: "var(--w-3)" }}> · {r.whose === "opp" ? "the opponent's" : "the player's"}, {r.zone}</span>
+                    </td>
+                    <td style={{ ...td, whiteSpace: "normal", minWidth: 260, color: r.note ? "var(--w-1)" : "var(--w-3)" }}>{r.note || "No note."}</td>
+                    <td style={{ ...td, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }} title={`${r.email} against ${r.opponent}`}>
+                      turn {r.turn || "?"} against {r.opponent.split(" — ")[0]}
+                      {r.bot ? " · basic" : ""}
+                    </td>
+                    <td style={{ ...td, textAlign: "right" }}>
+                      <a href={`/api/analytics/practice/${r.game}`} target="_blank" rel="noreferrer" style={{ color: "var(--gold)", fontWeight: 700, textDecoration: "none" }}>
+                        Read
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : null}
       <Card style={{ padding: 0, overflow: "hidden" }}>
         {failed ? (
           <p style={{ padding: 16, margin: 0, color: "var(--w-3)", fontSize: 13.5 }}>Couldn&apos;t load the matches.</p>
