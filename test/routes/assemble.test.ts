@@ -65,6 +65,9 @@ describe("/api/decks/<id>/assemble", () => {
     await makeDeck(user.id, "Bbb plays it", [{ name: "Sol Ring", quantity: 2 }]);
     await makeDeck(user.id, "Ccc built", [{ name: "Sol Ring", assembled: true }]);
     await makeDeck(stranger.id, "Not mine", [{ name: "Sol Ring", assembled: true }]);
+    // A deck that's been archived is put away: it isn't where a card is.
+    const shelved = await makeDeck(user.id, "Ddd shelved", [{ name: "Sol Ring", assembled: true }]);
+    await prisma.deck.update({ where: { id: shelved.id }, data: { archivedAt: new Date() } });
 
     const body = await (await GET(jsonRequest("/x"), params({ id: deck.publicId! }))).json();
     expect(body.elsewhere["sol ring"].map((d: { name: string; deck: number; assembled: boolean }) => [d.name, d.deck, d.assembled])).toEqual([

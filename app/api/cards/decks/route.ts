@@ -7,7 +7,8 @@ export const runtime = "nodejs";
 /* The signed-in player's decks that hold a card, for the card views: each
    deck with its copies on the deck board and in the pool. Matched by name, so
    every printing counts, and a double-faced card asked for by its front face
-   ("Delver of Secrets") finds its full name too. Signed out: no decks. */
+   ("Delver of Secrets") finds its full name too. Archived decks are left
+   out. Signed out: no decks. */
 
 export interface CardInDeck {
   publicId: string;
@@ -26,7 +27,7 @@ export async function GET(req: Request) {
 
   const rows = await prisma.poolCard.findMany({
     where: {
-      deck: { userId: user.id, publicId: { not: null } },
+      deck: { userId: user.id, publicId: { not: null }, archivedAt: null },
       OR: [{ name }, { name: { startsWith: `${name} // ` } }],
     },
     select: { board: true, quantity: true, deck: { select: { publicId: true, name: true } } },

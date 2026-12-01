@@ -7,8 +7,8 @@ export const runtime = "nodejs";
 /* "Assemble deck": ticking off the physical cards as they go into the deck.
    GET says which of the deck's cards are ticked and, for the deck's owner,
    which of their other decks hold each card (and whether it's ticked there:
-   that's where the cardboard probably is). POST ticks or unticks cards, or
-   resets the deck. */
+   that's where the cardboard probably is). An archived deck isn't one of
+   them. POST ticks or unticks cards, or resets the deck. */
 
 export interface CardElsewhere {
   publicId: string;
@@ -28,7 +28,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const elsewhere: Record<string, CardElsewhere[]> = {};
   if (user && deck.userId === user.id && cards.length) {
     const rows = await prisma.poolCard.findMany({
-      where: { name: { in: cards.map((c) => c.name) }, deck: { userId: user.id, id: { not: deck.id }, publicId: { not: null } } },
+      where: { name: { in: cards.map((c) => c.name) }, deck: { userId: user.id, id: { not: deck.id }, publicId: { not: null }, archivedAt: null } },
       select: { name: true, board: true, quantity: true, assembled: true, deck: { select: { publicId: true, name: true } } },
     });
     for (const r of rows) {

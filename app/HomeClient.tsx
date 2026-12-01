@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, ChevronDown, Copy, Heart, Library, LogOut, Pin, Plus, Sparkles, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Archive, ArchiveRestore, ArrowRight, Check, ChevronDown, Copy, Heart, Library, LogOut, Pin, Plus, Sparkles, Trash2 } from "lucide-react";
 import { LANDING_FAQ, LANDING_FEATURES, landingJsonLd } from "@/lib/landing";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -42,6 +42,8 @@ interface Deck {
   commander: string | null;
   createdAt: string;
   pinned?: boolean;
+  /** When its owner archived it: it's out of the list, under "Archived". */
+  archivedAt?: string | null;
   colors?: string[];
   _count: { cards: number };
   /** The last scan, summarised; null (or absent, in an older cached list) when never scanned. */
@@ -116,7 +118,14 @@ export default function HomeClient({ start }: { start?: HomeStart }) {
   // With the server's start, the first render is exactly what the server
   // drew (the browser's cache can't be read there, and a difference would
   // be a mismatch on hydration); loadAll then refreshes everything.
-  const [decks, setDecks] = useState<Deck[]>(start ? (start.decks ?? []) : (cached?.decks ?? []));
+  const [allDecks, setDecks] = useState<Deck[]>(start ? (start.decks ?? []) : (cached?.decks ?? []));
+  // The list is the decks in use. An archived deck is put away under
+  // "Archived", below the list, with the way back.
+  const decks = useMemo(() => allDecks.filter((d) => !d.archivedAt), [allDecks]);
+  const archived = useMemo(
+    () => allDecks.filter((d) => d.archivedAt).sort((a, b) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "")),
+    [allDecks]
+  );
   const [publicDecks, setPublicDecks] = useState<Deck[]>(start ? [] : (cached?.publicDecks ?? []));
   const [loaded, setLoaded] = useState(start ? !start.me || !!start.decks : Boolean(cached));
   // The server couldn't be reached: what's shown is the last saved copy.
@@ -132,8 +141,8 @@ export default function HomeClient({ start }: { start?: HomeStart }) {
   // Collection summary for the home block: count + a few names for thumbnails.
   const [collection, setCollection] = useState<HomeCache["collection"]>((start ? start.collection : cached?.collection) ?? { unique: 0, total: 0, pending: 0, sample: [] });
   useEffect(() => {
-    if (loaded && me !== undefined) remember<HomeCache>("home", { me, decks, publicDecks, collection });
-  }, [loaded, me, decks, publicDecks, collection]);
+    if (loaded && me !== undefined) remember<HomeCache>("home", { me, decks: allDecks, publicDecks, collection });
+  }, [loaded, me, allDecks, publicDecks, collection]);
   const [form, setForm] = useState({ name: "", format: "commander", commander: "" });
   const [creating, setCreating] = useState(false);
 
@@ -268,7 +277,7 @@ export default function HomeClient({ start }: { start?: HomeStart }) {
   // and quietly reload, so nothing visible happened until the list came back
   // (and a failure looked exactly like a success).
   async function deleteDeck(id: string) {
-    const name = [...decks, ...publicDecks].find((d) => d.publicId === id)?.name ?? "this deck";
+    const name = [...allDecks, ...publicDecks].find((d) => d.publicId === id)?.name ?? "this deck";
     if (!confirm(`Delete “${name}”? This can’t be undone.`)) return;
     setListError("");
     setDecks((ds) => ds.filter((d) => d.publicId !== id));
@@ -308,6 +317,28 @@ export default function HomeClient({ start }: { start?: HomeStart }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pinned }),
     });
+    loadAll();
+  }
+
+  // Archive from a tile, or bring one back from "Archived": the deck moves
+  // at once, and goes back with a reason if the server refused.
+  async function archiveDeck(id: string, on: boolean) {
+    const name = allDecks.find((d) => d.publicId === id)?.name ?? "this deck";
+    setListError("");
+    setDecks((ds) => ds.map((d) => (d.publicId === id ? { ...d, archivedAt: on ? new Date().toISOString() : null } : d)));
+    const res = await fetch(`/api/decks/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived: on }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      loadAll();
+      const what = on ? "archive" : "unarchive";
+      setListError(res ? `Couldn’t ${what} “${name}”. Try again.` : `Couldn’t ${what} “${name}” — you seem to be offline.`);
+      return;
+    }
+    forget(`deck:${id}`);
+    flashToast(on ? `Archived “${name}”` : `“${name}” is back in your decks`);
     loadAll();
   }
 
@@ -497,7 +528,8 @@ export default function HomeClient({ start }: { start?: HomeStart }) {
               <ArrowRight size={17} strokeWidth={2.25} style={{ flex: "none" }} />
             </button>
           )}
-          <DeckTable decks={decks} onOpen={(d) => router.push(`/deck/${d.publicId}`)} onDelete={deleteDeck} onDuplicate={duplicateDeck} onPin={pinDeck} onNew={newDeck} showNew={loaded} />
+          <DeckTable decks={decks} onOpen={(d) => router.push(`/deck/${d.publicId}`)} onDelete={deleteDeck} onDuplicate={duplicateDeck} onPin={pinDeck} onArchive={(id) => archiveDeck(id, true)} onNew={newDeck} showNew={loaded} />
+          <ArchivedDecks decks={archived} onOpen={(d) => router.push(`/deck/${d.publicId}`)} onRestore={(id) => archiveDeck(id, false)} onDelete={deleteDeck} />
           <CollectionBlock unique={collection.unique} total={collection.total} pending={collection.pending} sample={collection.sample} wishlist={wishCount} onOpen={() => setShowCollection("collection")} onWishlist={() => setShowCollection("wishlist")} />
           <div style={{ height: 64 }} />
         </div>
@@ -870,7 +902,7 @@ function CollectionBlock({ unique, total, pending, sample, wishlist, onOpen, onW
 /* ---------- color-identity deck tiles ---------- */
 
 /** The action buttons' slots, from the tile's top-right corner inward. */
-const actionRight = (slot: number): number => 10 + slot * 38;
+const actionRight = (slot: number): number => 10 + slot * 36;
 
 function DeckTable({
   decks,
@@ -878,6 +910,7 @@ function DeckTable({
   onDelete,
   onDuplicate,
   onPin,
+  onArchive,
   onNew,
   showNew,
 }: {
@@ -887,20 +920,24 @@ function DeckTable({
   onDuplicate: (id: string) => void;
   /** Absent on the public gallery: pinning is a personal order, not everyone's. */
   onPin?: (id: string, pinned: boolean) => void;
+  /** Absent on the public gallery too: only your own deck can be put away. */
+  onArchive?: (id: string) => void;
   onNew: () => void;
   showNew: boolean;
 }) {
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(258px, 1fr))", gap: 22 }}>
       {decks.map((d, i) => (
-        <DeckTile key={d.id} deck={d} index={i} onOpen={() => onOpen(d)} onDelete={() => onDelete(d.publicId)} onDuplicate={() => onDuplicate(d.publicId)} onPin={onPin ? () => onPin(d.publicId, !d.pinned) : undefined} />
+        <DeckTile key={d.id} deck={d} index={i} onOpen={() => onOpen(d)} onDelete={() => onDelete(d.publicId)} onDuplicate={() => onDuplicate(d.publicId)} onPin={onPin ? () => onPin(d.publicId, !d.pinned) : undefined} onArchive={onArchive ? () => onArchive(d.publicId) : undefined} />
       ))}
       {showNew && <NewDeckTile onNew={onNew} />}
     </div>
   );
 }
 
-function DeckTile({ deck, index, onOpen, onDelete, onDuplicate, onPin }: { deck: Deck; index: number; onOpen: () => void; onDelete: () => void; onDuplicate: () => void; onPin?: () => void }) {
+function DeckTile({ deck, index, onOpen, onDelete, onDuplicate, onPin, onArchive }: { deck: Deck; index: number; onOpen: () => void; onDelete: () => void; onDuplicate: () => void; onPin?: () => void; onArchive?: () => void }) {
+  // The actions' slots, from the corner inward: pin, delete, archive, duplicate.
+  const slot0 = onPin ? 1 : 0;
   const colors = deck.colors?.length ? deck.colors : ["C"];
   const field = getIdentityField(colors.join(""));
   const count = deck._count?.cards || 0;
@@ -957,7 +994,10 @@ function DeckTile({ deck, index, onOpen, onDelete, onDuplicate, onPin }: { deck:
               <CardArt name={commanderArtName(deck.commander)} src={deck.cover ?? undefined} label={deck.name} colors={colors} version="art_crop" radius={0} style={{ position: "absolute", inset: 0 }} />
             )}
             <div style={{ position: "absolute", inset: 0, background: `linear-gradient(180deg, transparent 30%, ${field.deep}ee)` }} />
-            <div style={{ position: "absolute", top: 12, left: 14 }}>
+            {/* Five pips and the tile's four actions don't both fit across a
+                narrow tile: there the pips are drawn a little smaller
+                (.tile-pips). */}
+            <div className="tile-pips" data-five={colors.length >= 5 ? "true" : undefined} style={{ position: "absolute", top: 12, left: 14 }}>
               <ColorPips colors={colors} size={20} />
             </div>
             {/* The last scan, as one pill: the bracket in its tint, joined to
@@ -1013,7 +1053,7 @@ function DeckTile({ deck, index, onOpen, onDelete, onDuplicate, onPin }: { deck:
           style={{
             position: "absolute",
             top: 10,
-            right: actionRight(onPin ? 2 : 1),
+            right: actionRight(slot0 + (onArchive ? 2 : 1)),
             width: 30,
             height: 30,
             borderRadius: 8,
@@ -1030,6 +1070,32 @@ function DeckTile({ deck, index, onOpen, onDelete, onDuplicate, onPin }: { deck:
         >
           <Copy size={15} strokeWidth={2.25} />
         </button>
+        {/* Archive: the deck is put away, not deleted. It sits beside
+            Delete, as the gentler of the two. */}
+        {onArchive && <button
+          className="tile-action"
+          onClick={(e) => { e.stopPropagation(); onArchive(); }}
+          title="Archive deck"
+          aria-label="Archive deck"
+          style={{
+            position: "absolute",
+            top: 10,
+            right: actionRight(slot0 + 1),
+            width: 30,
+            height: 30,
+            borderRadius: 8,
+            border: "none",
+            cursor: "pointer",
+            background: "rgba(0,0,0,.5)",
+            color: "#fff",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 2,
+          }}
+        >
+          <Archive size={15} strokeWidth={2.25} />
+        </button>}
         <button
           className="tile-action"
           onClick={(e) => { e.stopPropagation(); onDelete(); }}
@@ -1038,7 +1104,7 @@ function DeckTile({ deck, index, onOpen, onDelete, onDuplicate, onPin }: { deck:
           style={{
             position: "absolute",
             top: 10,
-            right: actionRight(onPin ? 1 : 0),
+            right: actionRight(slot0),
             width: 30,
             height: 30,
             borderRadius: 8,
@@ -1089,6 +1155,55 @@ function DeckTile({ deck, index, onOpen, onDelete, onDuplicate, onPin }: { deck:
         </button>}
       </div>
     </Reveal>
+  );
+}
+
+/** The decks its owner has put away: a fold under the list, closed until
+    asked for. Each is a line, not a tile: its name opens it, "Unarchive"
+    brings it back to the list. */
+function ArchivedDecks({ decks, onOpen, onRestore, onDelete }: { decks: Deck[]; onOpen: (d: Deck) => void; onRestore: (id: string) => void; onDelete: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  if (decks.length === 0) return null;
+  return (
+    <section className="home-archived" data-open={open ? "true" : undefined}>
+      <button type="button" className="home-archived-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Archive size={15} strokeWidth={2.25} aria-hidden />
+        <span>Archived</span>
+        <b>{decks.length}</b>
+        <ChevronDown size={15} strokeWidth={2.5} aria-hidden className="home-archived-chev" />
+      </button>
+      {open && (
+        <>
+          <p className="home-archived-note">Archived decks stay out of your list, Assemble and the decks a card is in.</p>
+          <ul>
+            {decks.map((d) => {
+              const count = d._count?.cards || 0;
+              const format = d.format.charAt(0).toUpperCase() + d.format.slice(1);
+              return (
+                <li key={d.id}>
+                  <span className="home-archived-pips">
+                    <ColorPips colors={d.colors?.length ? d.colors : ["C"]} size={15} />
+                  </span>
+                  <span className="home-archived-text">
+                    <button type="button" className="home-archived-name" onClick={() => onOpen(d)} title="Open deck">
+                      {d.name}
+                    </button>
+                    <span className="home-archived-meta">{[d.commander, d.commander ? null : format, `${count} ${count === 1 ? "card" : "cards"}`].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <button type="button" className="home-archived-back" onClick={() => onRestore(d.publicId)}>
+                    <ArchiveRestore size={14} strokeWidth={2.25} aria-hidden />
+                    Unarchive
+                  </button>
+                  <button type="button" className="home-archived-del" onClick={() => onDelete(d.publicId)} title="Delete deck" aria-label={`Delete ${d.name}`}>
+                    <Trash2 size={15} strokeWidth={2.25} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 

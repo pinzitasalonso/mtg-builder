@@ -36,7 +36,7 @@ export async function PATCH(
   const deck = await accessibleDeckByPublicId((await params).id, user?.id ?? null);
   if (!deck) return NextResponse.json({ error: "deck not found" }, { status: 404 });
   const body = await jsonBody(req);
-  const data: { name?: string; format?: string; commander?: string | null; primer?: string | null; shared?: boolean; pinned?: boolean; gamesPlayed?: number; gamesWon?: number } = {};
+  const data: { name?: string; format?: string; commander?: string | null; primer?: string | null; shared?: boolean; pinned?: boolean; archivedAt?: Date | null; gamesPlayed?: number; gamesWon?: number } = {};
   if (typeof body.name === "string" && body.name.trim()) data.name = body.name.trim().slice(0, DECK_TEXT_MAX.name);
   if (typeof body.format === "string" && body.format.trim()) data.format = body.format.trim().slice(0, DECK_TEXT_MAX.format);
   if ("commander" in body) {
@@ -60,6 +60,13 @@ export async function PATCH(
   }
   if (typeof body.shared === "boolean") data.shared = body.shared;
   if (typeof body.pinned === "boolean") data.pinned = body.pinned;
+  // Archiving is its owner putting a deck away: an ownerless public deck has
+  // no lists to leave. Archiving one that's archived keeps its first date.
+  if (typeof body.archived === "boolean" && deck.userId !== null) {
+    if (!body.archived) data.archivedAt = null;
+    else if (!deck.archivedAt) data.archivedAt = new Date();
+    else data.archivedAt = deck.archivedAt;
+  }
   if (Object.keys(data).length === 0) {
     return NextResponse.json({ error: "no fields to update" }, { status: 400 });
   }

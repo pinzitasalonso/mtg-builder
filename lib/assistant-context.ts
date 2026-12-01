@@ -138,7 +138,9 @@ export async function buildAssistantSystem(
 ): Promise<AssistantSystem> {
   const [deckRows, owned] = await Promise.all([
     prisma.deck.findMany({
-      where: { userId },
+      // Archived decks are put away: the coach reads one only when it's the
+      // deck on screen.
+      where: { userId, OR: [{ archivedAt: null }, ...(focusDeckId != null ? [{ id: focusDeckId }] : [])] },
       select: {
         id: true,
         publicId: true,

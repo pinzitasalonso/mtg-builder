@@ -196,6 +196,16 @@ describe("the deck and the collection, read for a plan", () => {
     expect(prompt).toContain("Fellwar Stone | {2} | Artifact");
     expect(prompt).not.toContain("Lightning Bolt");
   });
+
+  it("counts the copies in an archived deck as spare", async () => {
+    const user = await makeUser();
+    const deck = await makeDeck(user.id, "Mine", [{ name: "Arcane Signet", role: "ramp" }], { format: "modern" });
+    const other = await makeDeck(user.id, "Other", [{ name: "Thought Vessel" }]);
+    await own(user.id, [{ name: "Thought Vessel" }]);
+    expect((await replaceContext(deck, user.id)).candidates.map((c) => c.name)).toEqual([]);
+    await prisma.deck.update({ where: { id: other.id }, data: { archivedAt: new Date() } });
+    expect((await replaceContext(deck, user.id)).candidates.map((c) => c.name)).toEqual(["Thought Vessel"]);
+  });
 });
 
 describe("making the swaps", () => {

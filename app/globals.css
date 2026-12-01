@@ -4661,6 +4661,207 @@ h1.deck-hero-title {
     opacity: 1 !important;
   }
 }
+/* A tile is a container, so a narrow one can make room: five colour pips
+   and the four actions (duplicate, archive, delete, pin) meet in the middle
+   of a tile under 286px, where the pips are drawn at four fifths. */
+.deck-tile {
+  container-type: inline-size;
+}
+@container (max-width: 286px) {
+  .tile-pips[data-five] {
+    transform: scale(0.8);
+    transform-origin: left top;
+  }
+}
+
+/* A deck page's line for a deck its owner has archived, with the way back. */
+.deck-archived {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px 0 0;
+  padding: 7px 8px 7px 14px;
+  border-radius: 14px;
+  background: var(--w-fill);
+  border: 1px solid var(--w-line-2);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--w-1);
+}
+.deck-archived span {
+  flex: 1 1 0;
+  min-width: 180px;
+}
+.deck-archived button {
+  flex: none;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--w-line-2);
+  background: transparent;
+  color: var(--w-1);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.deck-archived button:hover:not(:disabled) {
+  border-color: var(--w-1);
+}
+.deck-archived button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Home: the decks put away, under the list. A quiet fold: a small heading
+   with its count, and a line a deck once it's open. */
+.home-archived {
+  margin: 26px 0 0;
+}
+.home-archived-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 10px;
+  margin-left: -10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--t2);
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.home-archived-head:hover {
+  color: var(--t1);
+  background: var(--bg3);
+}
+.home-archived-head b {
+  font-weight: 600;
+  color: var(--t3);
+  font-variant-numeric: tabular-nums;
+}
+.home-archived-chev {
+  transition: transform 0.16s ease;
+}
+.home-archived[data-open] .home-archived-chev {
+  transform: rotate(180deg);
+}
+.home-archived-note {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  color: var(--t3);
+}
+.home-archived ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.home-archived li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.home-archived-pips {
+  flex: none;
+  display: inline-flex;
+}
+/* The name and what it is: one line on a wide screen, two on a phone. */
+.home-archived-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.home-archived-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--t1);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-archived-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.home-archived-meta {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--t3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-archived-back,
+.home-archived-del {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--t1);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+.home-archived-back {
+  padding: 0 14px 0 12px;
+}
+.home-archived-del {
+  width: 34px;
+  color: var(--t2);
+}
+.home-archived-back:hover,
+.home-archived-del:hover {
+  border-color: var(--t2);
+  background: var(--bg3);
+}
+.home-archived-del:hover {
+  color: var(--danger);
+}
+/* On a phone the colours go and the line is two: the name, and under it
+   what it is. */
+@media (max-width: 560px) {
+  .home-archived-pips {
+    display: none;
+  }
+  .home-archived-text {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1px;
+  }
+  .home-archived-meta {
+    flex: none;
+  }
+  .home-archived li {
+    padding: 10px 0;
+  }
+}
 
 /* ── Icons and controls ────────────────────────────────────────────────
    Icons are Lucide (lucide-react): one line style, currentColor, so they

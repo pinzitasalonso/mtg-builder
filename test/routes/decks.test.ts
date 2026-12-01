@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { jsonRequest, makeUser, params, prisma, signIn, signOut } from "@/test/db";
 import { GET as listDecks, POST as createDeck } from "@/app/api/decks/route";
+import { PATCH as patchDeck } from "@/app/api/decks/[id]/route";
+import { GET as cardInDecks } from "@/app/api/cards/decks/route";
 import { GET as listCards, POST as addCard } from "@/app/api/decks/[id]/cards/route";
 import { DELETE as removeCard, PATCH as setCard } from "@/app/api/decks/[id]/cards/[cardId]/route";
 import { POST as importCards } from "@/app/api/decks/[id]/cards/bulk/route";
@@ -419,5 +421,58 @@ describe("GET /api/decks?public=1", () => {
     await prisma.deck.create({ data: { name: "Just started", userId: user.id, publicId: `m-${user.id}` } });
     const res = await listDecks(jsonRequest("/api/decks"));
     expect((await res.json()).map((d: { name: string }) => d.name)).toEqual(["Just started"]);
+  });
+});
+
+describe("archiving a deck", () => {
+  const patch = (id: string, body: unknown) => patchDeck(jsonRequest(`/api/decks/${id}`, body, "PATCH"), params({ id }));
+
+  it("puts it away and brings it back, and the list still sends it", async () => {
+    const user = await makeUser();
+    await signIn(user);
+    const deck = await prisma.deck.create({ data: { name: "Shelved", userId: user.id, publicId: `a-${user.id}` } });
+    await prisma.deck.create({ data: { name: "In use", userId: user.id, publicId: `u-${user.id}` } });
+
+    const res = await patch(deck.publicId!, { archived: true });
+    expect(res.status).toBe(200);
+    const first = (await prisma.deck.findUnique({ where: { id: deck.id } }))!.archivedAt;
+    expect(first).toBeInstanceOf(Date);
+    // Asked again, it keeps the date it was first put away.
+    await patch(deck.publicId!, { archived: true });
+    expect((await prisma.deck.findUnique({ where: { id: deck.id } }))!.archivedAt).toEqual(first);
+
+    // The iOS app deletes its copy of a deck that's missing from this list,
+    // so an archived deck is still in it, marked.
+    const listed: { name: string; archivedAt: string | null }[] = await (await listDecks(jsonRequest("/api/decks"))).json();
+    expect(listed.map((d) => [d.name, Boolean(d.archivedAt)]).sort()).toEqual([["In use", false], ["Shelved", true]]);
+
+    await patch(deck.publicId!, { archived: false });
+    expect((await prisma.deck.findUnique({ where: { id: deck.id } }))!.archivedAt).toBeNull();
+  });
+
+  it("is its owner's to do: not a stranger's, and not for an ownerless deck", async () => {
+    const owner = await makeUser();
+    const mine = await prisma.deck.create({ data: { name: "Mine", userId: owner.id, publicId: `o-${owner.id}` } });
+    const open = await prisma.deck.create({ data: { name: "Anyone's", userId: null, publicId: `p-${owner.id}` } });
+    await signIn(await makeUser());
+    expect((await patch(mine.publicId!, { archived: true })).status).toBe(404);
+    // An ownerless public deck is in nobody's lists: nothing to change.
+    expect((await patch(open.publicId!, { archived: true })).status).toBe(400);
+    expect((await prisma.deck.findUnique({ where: { id: open.id } }))!.archivedAt).toBeNull();
+    expect((await prisma.deck.findUnique({ where: { id: mine.id } }))!.archivedAt).toBeNull();
+  });
+
+  it("takes the deck out of where a card is", async () => {
+    const user = await makeUser();
+    await signIn(user);
+    const card = (deckId: number, board = "deck") => ({ deckId, scryfallId: `sol-${deckId}`, name: "Sol Ring", imageUri: IMAGE, board });
+    const used = await prisma.deck.create({ data: { name: "In use", userId: user.id, publicId: `cu-${user.id}` } });
+    const shelved = await prisma.deck.create({ data: { name: "Shelved", userId: user.id, publicId: `cs-${user.id}`, archivedAt: new Date() } });
+    await prisma.poolCard.createMany({ data: [card(used.id), card(shelved.id)] });
+
+    const ask = async () => ((await (await cardInDecks(jsonRequest("/api/cards/decks?name=Sol%20Ring"))).json()).decks as { name: string }[]).map((d) => d.name);
+    expect(await ask()).toEqual(["In use"]);
+    await patch(shelved.publicId!, { archived: false });
+    expect(await ask()).toEqual(["In use", "Shelved"]);
   });
 });
