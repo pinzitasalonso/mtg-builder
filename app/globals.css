@@ -589,7 +589,7 @@ h1.deck-hero-title {
   position: relative;
   width: min(280px, 54vw);
 }
-.deck-rail-kinds,
+.deck-rail-numbers,
 .deck-hero-banner,
 .deck-action-short {
   display: none;
@@ -613,22 +613,18 @@ h1.deck-hero-title {
   }
   .deck-shell {
     display: grid;
-    grid-template-columns: 264px minmax(0, 1fr);
+    grid-template-columns: 280px minmax(0, 1fr);
     gap: 44px;
     align-items: start;
     margin-top: 10px;
   }
+  /* Under the bar while it fits the window. Taller, it holds its bottom at
+     the window's: the name and the buttons are at the top of the page, and
+     the numbers ride along with the list. (--rail-h is set by the page.) */
   .deck-rail {
     position: sticky;
-    top: 88px;
+    top: min(88px, calc(100vh - var(--rail-h, 0px) - 20px));
     min-width: 0;
-    max-height: calc(100vh - 104px);
-    overflow-y: auto;
-    scrollbar-width: none;
-    padding-bottom: 8px;
-  }
-  .deck-rail::-webkit-scrollbar {
-    display: none;
   }
   .deck-rail .deck-hero {
     display: flex;
@@ -672,7 +668,7 @@ h1.deck-hero-title {
     display: block;
     position: relative;
     width: 100%;
-    aspect-ratio: 4 / 3;
+    aspect-ratio: 16 / 10;
     padding: 0;
     border: 0;
     border-radius: 14px;
@@ -686,7 +682,7 @@ h1.deck-hero-title {
   }
   /* With no card to show, the outline takes the banner's shape. */
   .deck-rail .deck-face-empty {
-    aspect-ratio: 4 / 3;
+    aspect-ratio: 16 / 10;
   }
   .deck-rail .deck-hero-helm {
     order: 4;
@@ -730,23 +726,163 @@ h1.deck-hero-title {
   .deck-rail .deck-action-short {
     display: inline;
   }
-  .deck-rail-kinds {
+  /* The deck's numbers (DeckRailNumbers): a section each, a hairline
+     between them, a small heading with its figure at the end of the line. */
+  .deck-rail-numbers {
     display: flex;
     flex-direction: column;
-    margin-top: 18px;
+    margin-top: 20px;
+  }
+  .deck-rail-numbers section {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 14px 0;
     border-top: 1px solid var(--w-line);
+  }
+  .deck-rail-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--w-3);
+    font-family: var(--font-ui);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    text-align: left;
+  }
+  .deck-rail-head span {
+    flex: 1;
+  }
+  .deck-rail-head b {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    font-variant-numeric: tabular-nums;
+    color: var(--w-1);
+  }
+  .deck-rail-head b[data-quiet] {
+    font-weight: 500;
+    color: var(--w-3);
+  }
+  button.deck-rail-head {
+    cursor: pointer;
+  }
+  button.deck-rail-head:hover b,
+  button.deck-rail-head:hover svg {
+    color: var(--gold);
+  }
+  /* The Score's four axes: a name, a bar out of ten, the number. */
+  .deck-rail-axis {
+    display: grid;
+    grid-template-columns: 82px minmax(0, 1fr) 30px;
+    align-items: center;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--w-2);
+  }
+  .deck-rail-axis i,
+  .deck-rail-bar,
+  .deck-rail-colour i {
+    position: relative;
+    display: block;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--w-fill-2);
+    overflow: hidden;
+  }
+  .deck-rail-axis em,
+  .deck-rail-bar em,
+  .deck-rail-colour em {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--gold);
+    transition: width 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .deck-rail-axis b {
+    text-align: right;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--w-1);
+  }
+  /* The build: a figure over its name, side by side. */
+  .deck-rail-build {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin: 0;
+  }
+  .deck-rail-build div {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 2px;
+  }
+  .deck-rail-build dd {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    color: var(--w-1);
+  }
+  .deck-rail-build dt {
+    font-size: 11.5px;
+    color: var(--w-3);
+  }
+  /* A colour: the spells that need it as a bar, the lands that make it as a
+     mark on the bar. */
+  .deck-rail-colour {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) 52px;
+    align-items: center;
+    gap: 9px;
+  }
+  .deck-rail-colour u {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--w-1);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3);
+    transition: left 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .deck-rail-colour b {
+    text-align: right;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--w-1);
+    white-space: nowrap;
+  }
+  .deck-rail-colour b span {
+    color: var(--w-3);
+  }
+  /* The list by kind, two to a line: each a jump to its section. */
+  .deck-rail-kinds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 14px;
   }
   .deck-rail-kinds button {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 7px 2px;
+    gap: 8px;
+    min-width: 0;
+    padding: 4px 0;
     border: 0;
-    border-bottom: 1px solid var(--w-line);
     background: none;
     color: var(--w-2);
     font-family: var(--font-ui);
-    font-size: 13.5px;
+    font-size: 12.5px;
     font-weight: 500;
     text-align: left;
     cursor: pointer;
@@ -756,12 +892,16 @@ h1.deck-hero-title {
   }
   .deck-rail-kinds i {
     flex: none;
-    width: 9px;
-    height: 9px;
-    border-radius: 3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 2.5px;
   }
   .deck-rail-kinds span {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .deck-rail-kinds b {
     font-family: var(--font-mono);
