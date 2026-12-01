@@ -189,6 +189,13 @@ model Deck {
   shared    Boolean    @default(false)
   // Pinned decks sort to the top of the owner's list.
   pinned    Boolean    @default(false)
+  // Archived: put away by its owner. It stays whole and opens by its link,
+  // but it's left out of the lists of their decks on the web: home, Assemble
+  // and "Replace" (where a card is, and which copies are spoken for), the
+  // card views' "in your decks", the coach's list and the opponent picker.
+  // GET /api/decks still sends it: the iOS app deletes its copy of a deck
+  // that is missing from that list.
+  archivedAt DateTime?
   // The deck's primer: the Markdown document you read to learn how to pilot
   // it — the plan, opening hands, lines, combos, what beats it. Written by
   // hand or drafted by the assistant in the iOS app.

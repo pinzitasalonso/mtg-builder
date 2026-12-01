@@ -8,6 +8,7 @@ import type { DialSummary } from "@/lib/device";
    its next sync, so nothing here waits for the dial. */
 
 interface MyDeck {
+  archivedAt?: string | null;
   publicId: string;
   name: string;
   commander: string | null;
@@ -177,7 +178,8 @@ export default function DialsPanel({ send, code: firstCode }: { send: string | n
                 Decks on this dial ({dial.decks.length})
               </legend>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "6px 14px" }}>
-                {decks.map((deck) => (
+                {/* An archived deck is offered only while it's still on the dial, to take it off. */}
+                {decks.filter((deck) => !deck.archivedAt || dial.decks.includes(deck.publicId)).map((deck) => (
                   <label key={deck.publicId} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 15, color: "var(--t1)", cursor: "pointer", minWidth: 0 }}>
                     <input
                       type="checkbox"

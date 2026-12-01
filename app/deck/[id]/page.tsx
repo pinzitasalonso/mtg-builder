@@ -10,7 +10,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
-  ArrowLeft, BookOpen, Check, ChevronDown, Copy, Crown, Dices, Download, Eye, Share2, History,
+  Archive, ArchiveRestore, ArrowLeft, BookOpen, Check, ChevronDown, Copy, Crown, Dices, Download, Eye, Share2, History,
   LayoutGrid, List, ListChecks, Mountain, Plus, RefreshCw, ScanSearch, Sparkles, Ticket, CircleDot, Trash2, TriangleAlert, Upload, X,
   type LucideIcon, PackageCheck, Swords,
 } from "lucide-react";
@@ -77,6 +77,8 @@ interface Deck {
   /** The play primer — written or AI-drafted in the iOS app, read here. */
   primer: string | null;
   shared?: boolean;
+  /** When its owner archived it: put away, out of the lists of their decks. */
+  archivedAt?: string | null;
   isPublic?: boolean;
   canEdit?: boolean;
   /** Game-night record — play-code results and the owner's tracker. */
@@ -817,6 +819,29 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
     }
   }
 
+  // Archive: its owner puts the deck away. It leaves home's list, Assemble's
+  // "where it is" and the card views' decks; it still opens by its link.
+  // The line at the top of the page says so, with the way back.
+  const [archiving, setArchiving] = useState(false);
+  const [archiveError, setArchiveError] = useState("");
+  async function setArchived(next: boolean) {
+    if (!deck || archiving) return;
+    setArchiving(true);
+    setArchiveError("");
+    const res = await fetch(`/api/decks/${deckId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived: next }),
+    }).catch(() => null);
+    setArchiving(false);
+    if (!res?.ok) {
+      setArchiveError(`Couldn’t ${next ? "archive" : "unarchive"} the deck. Try again.`);
+      return;
+    }
+    const updated = (await res.json().catch(() => null)) as { archivedAt?: string | null } | null;
+    setDeck((d) => (d ? { ...d, archivedAt: next ? updated?.archivedAt ?? new Date().toISOString() : null } : d));
+  }
+
   // Header "Share": ensure an owned deck is view-shareable, then copy its link.
   // Ownerless public decks and already-shared decks just copy.
   async function shareDeck() {
@@ -915,6 +940,8 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
   // The API says so via canEdit; treat an unloaded deck as editable so the
   // owner never sees a flash of the view-only layout.
   const canEdit = deck?.canEdit !== false;
+  // The deck is the signed-in player's own (not an ownerless public one).
+  const isOwner = !!deck && deck.canEdit === true && !deck.isPublic;
   // Tapping a deck card opens its sheet: what it does, whether you own it,
   // and (for the owner) its printing and moves. The swipe review is still the
   // Review button.
@@ -1300,6 +1327,13 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                         { label: "Primer", icon: BookOpen, on: () => { setPrimerOpen(true); setPane("stats"); } },
                         { label: "Scan deck", icon: ScanSearch, on: () => { setScanOpen(true); setPane("stats"); }, disabled: deckCards.length < 40 },
                       ] : []),
+                      // Its owner's alone: an ownerless public deck is in nobody's lists.
+                      ...(isOwner ? [
+                        { group: "This deck" },
+                        deck?.archivedAt
+                          ? { label: "Unarchive deck", icon: ArchiveRestore, on: () => setArchived(false) }
+                          : { label: "Archive deck", icon: Archive, on: () => setArchived(true) },
+                      ] : []),
                     ] as { group?: string; label?: string; icon?: LucideIcon; on?: () => void; disabled?: boolean; keepOpen?: boolean }[]).map((it) =>
                       it.group ? (
                         <div key={it.group} className="id-label" style={{ color: "var(--w-3)", fontSize: 10, padding: "9px 11px 4px" }}>
@@ -1327,6 +1361,24 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
           <Link href="/" style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--w-3)", fontSize: 13, textDecoration: "none", marginBottom: 6, padding: "4px 0", minHeight: 24 }}>
             <ArrowLeft size={14} strokeWidth={2.25} /> All decks
           </Link>
+
+          {isOwner && (deck?.archivedAt || archiveError) && (
+            <div className="deck-archived" role="status">
+              <Archive size={15} strokeWidth={2.25} aria-hidden style={{ flex: "none" }} />
+              <span>
+                {archiveError || (
+                  <>
+                    <b>Archived.</b> It no longer shows with your other decks.
+                  </>
+                )}
+              </span>
+              {deck?.archivedAt && (
+                <button type="button" onClick={() => setArchived(false)} disabled={archiving}>
+                  Unarchive
+                </button>
+              )}
+            </div>
+          )}
 
           {pendingSync > 0 && (
             <div

@@ -120,7 +120,8 @@ export async function replaceContext(deck: { id: number; format: string; command
   const [collection, elsewhere] = await Promise.all([
     prisma.collectionCard.findMany({ where: { userId }, select: { name: true, quantity: true, typeLine: true, manaCost: true, colorIdentity: true } }),
     // Copies already in the player's other decklists: those aren't spare.
-    prisma.poolCard.groupBy({ by: ["name"], where: { board: "deck", deck: { userId, id: { not: deck.id } } }, _sum: { quantity: true } }),
+    // (A deck that's archived has been put away, so its copies are.)
+    prisma.poolCard.groupBy({ by: ["name"], where: { board: "deck", deck: { userId, id: { not: deck.id }, archivedAt: null } }, _sum: { quantity: true } }),
   ]);
   const usedElsewhere = new Map(elsewhere.map((e) => [key(e.name), e._sum.quantity ?? 0]));
   // A commander deck with no commander card on it yet has no colours to hold candidates to.

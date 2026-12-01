@@ -274,10 +274,11 @@ export default function AssistantProvider({ children }: { children: React.ReactN
   const onPoolChanged = useCallback(() => focusRef.current?.onPoolChanged(), []);
   const onPickDeck = useCallback((name: string, rect: DOMRect) => {
     setMenu({ name, rect });
-    // The deck list, fresh: a reply may just have made one.
+    // The deck list, fresh: a reply may just have made one. Archived decks
+    // are put away, so they aren't offered.
     void fetch("/api/decks", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : []))
-      .then((list: { publicId: string; name: string }[]) => setDecks(list.map((d) => ({ publicId: d.publicId, name: d.name }))))
+      .then((list: { publicId: string; name: string; archivedAt?: string | null }[]) => setDecks(list.filter((d) => !d.archivedAt).map((d) => ({ publicId: d.publicId, name: d.name }))))
       .catch(() => {});
   }, []);
   const actions = useDeckActions({

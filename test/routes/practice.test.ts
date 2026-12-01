@@ -62,6 +62,15 @@ describe("/api/practice/opponents", () => {
     ]);
   });
 
+  it("leaves out a deck you've archived, but an archived deck still has its mirror", async () => {
+    const mine = await makeDeck(user.id, "Mine", "Kefka, Court Mage");
+    const shelved = await makeDeck(user.id, "Shelved", "Yuriko, the Tiger's Shadow");
+    await prisma.deck.update({ where: { id: shelved.id }, data: { archivedAt: new Date() } });
+    const labels = async (deck: string) => ((await (await opponents(pick(deck))).json()).tabs[0].options as { label: string }[]).map((o) => o.label);
+    expect(await labels(mine.publicId!)).toEqual(["Mirror match"]);
+    expect(await labels(shelved.publicId!)).toEqual(["Mirror match", "Mine"]);
+  });
+
   it("has no allowance to show on Pro", async () => {
     const pro = await makeUser({ tier: "pro" });
     await signIn(pro);

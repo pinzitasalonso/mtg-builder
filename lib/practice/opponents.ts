@@ -246,7 +246,7 @@ export async function tournamentOptions(format: string, formatLabel: string, per
     of) and its colours. The deck itself comes first, as a mirror match. */
 export async function ownDeckOptions(userId: number, deck: { publicId: string; name: string; format: string }): Promise<OpponentOption[]> {
   const mine = await prisma.deck.findMany({
-    where: { OR: [{ userId, format: deck.format, cards: { some: { board: "deck" } } }, { publicId: deck.publicId }] },
+    where: { OR: [{ userId, format: deck.format, archivedAt: null, cards: { some: { board: "deck" } } }, { publicId: deck.publicId }] },
     select: { id: true, publicId: true, name: true, commander: true },
     orderBy: { createdAt: "desc" },
     take: 40,
