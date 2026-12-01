@@ -1412,7 +1412,15 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
               <div className="deck-hero-meta">
                 {identityPips.length > 0 && <ColorPips colors={identityPips} size={22} />}
                 <span className="id-mono" style={{ fontSize: 12.5, color: "var(--w-2)", textTransform: "capitalize" }}>
-                  {deck?.format}{identityPips.length ? ` · ${identityPips.map((c) => COLOR_NAME[c]).join(" / ")}` : ""}
+                  {deck?.format}
+                  {/* The colours' names repeat the pips. With three or more
+                      they don't fit a phone's line, so there the pips say it
+                      alone (.deck-hero-colours). */}
+                  {identityPips.length > 0 && (
+                    <span className="deck-hero-colours" data-many={identityPips.length >= 3 ? "true" : undefined}>
+                      {` · ${identityPips.map((c) => COLOR_NAME[c]).join(" / ")}`}
+                    </span>
+                  )}
                 </span>
                 {/* The last scan, as the home tile shows it: the bracket in its
                     tint, joined to the Score. It opens the Stats pane, where
