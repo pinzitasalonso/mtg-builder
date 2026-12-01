@@ -562,11 +562,20 @@ button {
 .deck-hero-copy {
   min-width: 0;
 }
+/* The line wraps: a deck of four colours with its bracket pill is wider
+   than a phone, and the pill was squeezed to two lines and cut off at the
+   screen's edge. */
 .deck-hero-meta {
   display: flex;
   align-items: center;
-  gap: 11px;
+  flex-wrap: wrap;
+  gap: 8px 11px;
   margin-bottom: 16px;
+}
+@media (max-width: 560px) {
+  .deck-hero-colours[data-many] {
+    display: none;
+  }
 }
 h1.deck-hero-title {
   margin: 0 0 12px;
@@ -5794,6 +5803,8 @@ button.st-tile { cursor: pointer; }
 /* The deck page's top line: its last Score, as the home tile shows it. */
 .deck-score-pill {
   display: inline-flex;
+  flex: none;
+  white-space: nowrap;
   padding: 0;
   border: none;
   border-radius: 8px;
