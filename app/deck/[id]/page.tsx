@@ -1020,6 +1020,25 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
       cards: cards.filter((c) => categoryOf(c.typeLine) === t).sort((a, b) => a.name.localeCompare(b.name)),
     })).filter((g) => g.cards.length);
 
+  // The decklist by kind, each with its count, for the rail beside the cards
+  // on a wide screen. A kind is a jump to its section.
+  const railKinds = groupedFor(deckCards.filter((c) => !isCommander(c))).map((g) => ({ t: g.t, n: g.cards.reduce((n, c) => n + c.quantity, 0) }));
+  // The card whose art faces the rail: the commander when the deck holds it,
+  // else the card its list is most about.
+  const railFace = deckCards.find((c) => isCommander(c)) ?? (deck?.commander ? null : (deckFace(null, deckCards) ?? null));
+  const jumpToKind = (t: string) => {
+    setPane("deck");
+    setDeckSort("type");
+    // Once its section is drawn (the pane or the sort may have just changed).
+    let tries = 0;
+    const go = () => {
+      const el = document.querySelector(`[data-kind="${t}"]`);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      else if (tries++ < 12) setTimeout(go, 50);
+    };
+    setTimeout(go, 30);
+  };
+
   // Does a card match the active hover filter? Mana-value buckets mirror the
   // curve (lands excluded, anything ≥7 lands in the "7+" bucket).
   const matchesDeckFilter = (c: PoolCard): boolean => {
@@ -1262,7 +1281,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                 </>
               )}
 
-        <div style={{ maxWidth: 1180, margin: "0 auto", padding: "12px clamp(16px,4vw,52px) 80px" }}>
+        <div className="deck-page">
           {/* breadcrumb */}
           <Link href="/" style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--w-3)", fontSize: 13, textDecoration: "none", marginBottom: 6, padding: "4px 0", minHeight: 24 }}>
             <ArrowLeft size={14} strokeWidth={2.25} /> All decks
@@ -1289,10 +1308,15 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
             </div>
           )}
 
+          {/* On a wide screen the deck's facts stand in a rail and the cards
+              are the page beside it (the .deck-shell styles). Narrower, the
+              rail is the hero it always was, above the panes. */}
+          <div className="deck-shell">
+          <aside className="deck-rail">
           {/* HERO — copy + commander card with progress badge */}
-          <div className="id-hero-grid" style={{ alignItems: "center", padding: "clamp(14px,3vw,32px) 0 clamp(22px,3vw,40px)" }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 11, marginBottom: 16 }}>
+          <div className="id-hero-grid deck-hero">
+            <div className="deck-hero-copy">
+              <div className="deck-hero-meta">
                 {identityPips.length > 0 && <ColorPips colors={identityPips} size={22} />}
                 <span className="id-mono" style={{ fontSize: 12.5, color: "var(--w-2)", textTransform: "capitalize" }}>
                   {deck?.format}{identityPips.length ? ` · ${identityPips.map((c) => COLOR_NAME[c]).join(" / ")}` : ""}
@@ -1332,16 +1356,16 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                   </span>
                 )}
               </div>
-              <h1 className="id-display" style={{ margin: "0 0 12px", fontSize: "clamp(40px, 7vw, 84px)", color: "var(--w-1)" }}>
+              <h1 className="id-display deck-hero-title">
                 {deck?.name || "…"}
               </h1>
               {deck?.commander && (
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 24, fontSize: 14, color: "var(--w-2)" }}>
+                <div className="deck-hero-helm">
                   Helmed by <b style={{ color: "var(--w-1)" }}>{deck.commander}</b>
                 </div>
               )}
               {cmdrProblem && (
-                <div role="alert" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, margin: "-12px 0 22px", padding: "10px 14px", borderRadius: 12, background: "rgba(194,64,42,.18)", boxShadow: "inset 0 0 0 1px rgba(255,156,134,.45)", fontSize: 13.5, color: "var(--w-1)", maxWidth: 620 }}>
+                <div role="alert" className="deck-hero-alert" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, margin: "-12px 0 22px", padding: "10px 14px", borderRadius: 12, background: "rgba(194,64,42,.18)", boxShadow: "inset 0 0 0 1px rgba(255,156,134,.45)", fontSize: 13.5, color: "var(--w-1)", maxWidth: 620 }}>
                   <TriangleAlert size={16} strokeWidth={2.25} color="#ff9c86" style={{ flex: "none" }} />
                   <span style={{ flex: 1, minWidth: 200 }}>
                     <b>{cmdrProblem.title}</b> {cmdrProblem.text}
@@ -1370,7 +1394,10 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                   <button className="deck-action deck-action-ai" onClick={() => (sharedChat ? assistant.open() : assistant.available === false ? router.push("/login") : setChatOpen(true))}>
                     <span className="deck-action-icon" aria-hidden><Sparkles size={19} strokeWidth={2} /></span>
                     <span className="deck-action-text">
-                      <b>Ask the coach about this deck</b>
+                      <b>
+                        <span className="deck-action-long">Ask the coach about this deck</span>
+                        <span className="deck-action-short">Ask the coach</span>
+                      </b>
                       <i>Lines, cuts and combos.</i>
                     </span>
                     <span className="deck-action-chev" aria-hidden>›</span>
@@ -1380,14 +1407,15 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
             </div>
 
             {/* commander showcase + progress badge */}
-            <div style={{ display: "flex", justifyContent: "center" }}>
-              <div style={{ position: "relative", width: "min(280px, 54vw)" }}>
+            <div className="deck-hero-face">
+              <div className="deck-hero-card">
                 {/* The deck's face: its commander. With none, its first
                     non-land card; with no cards either, an outline that says
                     what goes here (it used to be a dark card spelling the
                     first two letters of the deck's name). */}
                 {deck?.commander || faceCard ? (
-                  <div style={{ aspectRatio: "5 / 7", borderRadius: 16, overflow: "hidden", boxShadow: "0 30px 60px -24px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.1)" }}>
+                  <>
+                  <div className="deck-hero-full" style={{ aspectRatio: "5 / 7", borderRadius: 16, overflow: "hidden", boxShadow: "0 30px 60px -24px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.1)" }}>
                     <CardArt
                       key={deck?.commander || faceCard?.name}
                       name={deck?.commander ? commanderArtName(deck.commander) : faceCard?.name}
@@ -1397,9 +1425,34 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                       colors={identityPips.length ? identityPips : ["C"]}
                       version="normal"
                       radius={16}
+                      loading="lazy"
                       style={{ width: "100%", height: "100%" }}
                     />
                   </div>
+                  {/* In the rail (a wide screen) the face is its art alone,
+                      cut from the stored scan: the card itself leads the
+                      list beside it. A click opens the card. */}
+                  <button
+                    type="button"
+                    className="deck-hero-banner"
+                    onClick={() => (railFace ? openCard(railFace) : undefined)}
+                    disabled={!railFace}
+                    aria-label={railFace ? `Open ${railFace.name}` : undefined}
+                  >
+                    <CardArt
+                      key={`banner:${railFace?.name ?? deck?.commander ?? ""}`}
+                      name={deck?.commander ? commanderArtName(deck.commander) : faceCard?.name}
+                      src={railFace?.imageUri || undefined}
+                      prefer="art"
+                      label={deck?.name}
+                      colors={identityPips.length ? identityPips : ["C"]}
+                      version="art_crop"
+                      radius={0}
+                      loading="lazy"
+                      style={{ width: "100%", height: "100%" }}
+                    />
+                  </button>
+                  </>
                 ) : canEdit && deck?.format?.toLowerCase() === "commander" ? (
                   <button type="button" className="deck-face-empty" onClick={openSettings}>
                     <span className="deck-face-plus" aria-hidden><Plus size={22} strokeWidth={2.25} /></span>
@@ -1422,6 +1475,20 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
               </div>
             </div>
           </div>
+          {/* The list by kind, each with its count: a jump to its section. */}
+          {railKinds.length > 0 && (
+            <nav className="deck-rail-kinds" aria-label="The deck by kind">
+              {railKinds.map((k) => (
+                <button key={k.t} type="button" onClick={() => jumpToKind(k.t)}>
+                  <i style={{ background: CAT_COLOR[k.t] || "#ccc" }} aria-hidden />
+                  <span>{k.t}</span>
+                  <b>{k.n}</b>
+                </button>
+              ))}
+            </nav>
+          )}
+          </aside>
+          <div className="deck-body">
 
           {/* The stats used to sit HERE, above everything, at every width. Half a
               screen of numbers before the cards you opened the deck to see.
@@ -1749,7 +1816,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
         <section className="id-panel" style={{ padding: "18px clamp(14px,2vw,24px)" }}>
           <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, marginBottom: 18, flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
-              <span className="id-display" style={{ fontSize: "clamp(26px,3vw,38px)", color: "var(--w-1)" }}>The deck</span>
+              <span className="id-display deck-pane-title">The deck</span>
               <span className="id-mono" style={{ fontSize: 13, color: "var(--w-1)", fontWeight: 600 }}>
                 {deckCount}<span style={{ color: "var(--w-3)" }}>/{target}</span>
                 <span style={{ color: "var(--w-3)", marginLeft: 8 }}>· {Math.max(0, target - deckCount)} to go</span>
@@ -1820,7 +1887,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
                   ...groupedFor(rest).map((g) => ({ t: g.t, cards: g.cards.filter(matchesDeckFilter) })),
                 ].filter((g) => g.cards.length);
                 return sections.map((g) => (
-                  <div key={g.t} className="deck-list-section" style={{ marginBottom: deckView === "list" ? 18 : 24 }}>
+                  <div key={g.t} className="deck-list-section" data-kind={g.t} style={{ marginBottom: deckView === "list" ? 18 : 24 }}>
                     <DeckSectionHead cat={g.t} n={g.cards.reduce((s, c) => s + c.quantity, 0)} />
                     {deckCardsBlock(g.cards)}
                   </div>
@@ -1835,6 +1902,8 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
           )}
         </section>
         )}
+          </div>
+          </div>
         </div>
       </div>
 
