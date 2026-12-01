@@ -950,6 +950,23 @@ h1.deck-hero-title {
 .deck-action-ai {
   flex: 1;
   min-width: 260px;
+  /* The page's one primary button: the accent, with dark ink on it. */
+  background: var(--gold);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+.deck-action-ai:hover {
+  border-color: transparent;
+  background: var(--gold-bright, var(--gold));
+}
+.deck-action-ai .deck-action-icon {
+  background: rgba(24, 18, 40, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(24, 18, 40, 0.16);
+}
+.deck-action-ai .deck-action-text i,
+.deck-action-ai .deck-action-chev {
+  color: inherit;
+  opacity: 0.68;
 }
 .deck-action-add {
   flex: none;
