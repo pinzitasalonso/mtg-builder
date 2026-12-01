@@ -36,14 +36,13 @@ import {
   ManaCurve,
   deckStats,
   categoryOf,
-  colorsOf,
-  landProducedColors,
+  colourDemand,
   COLOR_NAME,
   MANA,
 } from "@/components/mtg";
 import type { PoolEntry } from "@/lib/pool-client";
 import type { InsightCard } from "@/lib/deck-insight";
-import type { ScanSummary } from "@/lib/deck-analysis";
+import type { DeckScan, ScanSummary } from "@/lib/deck-analysis";
 
 // Category accent colours for the composition matrix (matches the design).
 const CAT_COLOR: Record<string, string> = {
@@ -75,7 +74,7 @@ export default function DeckStatsPane({
   onScanned,
 }: {
   /** The pane's scan, as its summary, whenever it loads or a new one is run: the page's top line shows it. */
-  onScanned?: (scan: ScanSummary | null) => void;
+  onScanned?: (scan: ScanSummary | null, full?: DeckScan) => void;
   /** Whether the deck's format is Commander (brackets are Commander's). */
   commanderFormat: boolean;
   /** The deck's size target: 100 for Commander, 60 otherwise. */
@@ -114,7 +113,8 @@ export default function DeckStatsPane({
   useEffect(() => {
     if (!scanned) return;
     const { index, label, bracketFloor } = scanned.score;
-    tell.current?.({ score: index, label, bracket: Number.isInteger(bracketFloor) && bracketFloor >= 1 && bracketFloor <= 5 ? bracketFloor : null });
+    // (The whole scan goes too: the page's rail shows its four axes.)
+    tell.current?.({ score: index, label, bracket: Number.isInteger(bracketFloor) && bracketFloor >= 1 && bracketFloor <= 5 ? bracketFloor : null }, scanned);
     // Keyed on the scan's time: the same scan is told once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scannedAt]);
@@ -233,19 +233,7 @@ export default function DeckStatsPane({
  * spell//land MDFC counts on both sides.
  */
 function ColorIdentity({ deckCards, identity }: { deckCards: PoolEntry[]; identity: string[] }) {
-  const spell: Record<string, number> = { W: 0, U: 0, B: 0, R: 0, G: 0 };
-  const land: Record<string, number> = { W: 0, U: 0, B: 0, R: 0, G: 0 };
-  const colored = identity.filter((c) => "WUBRG".includes(c));
-  for (const c of deckCards) {
-    const qty = c.quantity > 0 ? c.quantity : 1;
-    if (categoryOf(c.typeLine) === "Lands") {
-      for (const col of landProducedColors(c.typeLine, c.oracleText, c.colorIdentity, colored))
-        if (land[col] != null) land[col] += qty;
-    }
-    for (const col of colorsOf(c.manaCost)) if (spell[col] != null) spell[col] += qty;
-  }
-  const order = (["W", "U", "B", "R", "G"] as const).filter((c) => spell[c] > 0 || land[c] > 0);
-  const max = Math.max(1, ...order.flatMap((c) => [spell[c], land[c]]));
+  const { order, spell, land, max } = colourDemand(deckCards, identity);
 
   return (
     <>

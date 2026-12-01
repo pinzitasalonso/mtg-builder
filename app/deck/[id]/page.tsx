@@ -1,6 +1,6 @@
 "use client";
 
-import { BRACKET_TINT, type ScanSummary } from "@/lib/deck-analysis";
+import { BRACKET_TINT, readStoredScan, type ScanSummary } from "@/lib/deck-analysis";
 import { deckFace } from "@/lib/deck-face";
 import { LimitBar, LimitNotice, PlanPill } from "@/components/Upgrade";
 import { isLimitMessage } from "@/lib/limits";
@@ -38,7 +38,8 @@ import { PoolEntry, Board, copiesHeld, poolByName, resolveAndAdd, moveCard, dele
 import { canBeCommander, copiesByText, copyLimit, isBackground, isCommanderName, pairProblem, singletonCapped } from "@/lib/format";
 import { applyPending, flushQueue, pendingFor } from "@/lib/offline-queue";
 import { cardWarnings } from "@/lib/legality";
-import { BRACKET_LABEL, BRACKET_NUMBER, bracketByGameChangers, nameKey, type Bracket } from "@/lib/deck-insight";
+import { BRACKET_LABEL, BRACKET_NUMBER, bracketByGameChangers, cubeBuckets, nameKey, type Bracket } from "@/lib/deck-insight";
+import DeckRailNumbers from "@/components/deck/DeckRail";
 import { useGameChangers } from "@/lib/gamechangers-client";
 import { getIdentityTheme } from "@/lib/identity-theme";
 import { tryFetchCollection } from "@/lib/collection-client";
@@ -54,6 +55,7 @@ import {
   deckStats,
   CAT_COLOR,
   categoryOf,
+  colourDemand,
   colorsOf,
   landProducedColors,
   manaValue,
@@ -82,6 +84,8 @@ interface Deck {
   gamesWon?: number;
   /** The last scan's Score and bracket, or null when never scanned. */
   scan?: ScanSummary | null;
+  /** The last scan as it's stored (JSON): the rail reads its four axes. */
+  analysis?: string | null;
 }
 
 const COLORS = [
@@ -319,6 +323,22 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
   ///
   /// Opens on the deck, like iOS — you open a deck to look at the deck.
   const [pane, setPane] = useState<Pane>("deck");
+  // The last scan in full, for the rail's four axes.
+  const fullScan = useMemo(() => readStoredScan(deck?.analysis), [deck?.analysis]);
+  // The rail (a wide screen) stays in view as the list scrolls. Taller than
+  // the window, it holds its bottom at the window's instead of its top under
+  // the bar, so its numbers ride along and nothing is out of reach. That
+  // needs its height, which the stylesheet can't know.
+  const railRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = railRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const tell = () => el.style.setProperty("--rail-h", `${el.offsetHeight}px`);
+    tell();
+    const seen = new ResizeObserver(tell);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [deck?.id]);
   // The Game Changers, for a Commander deck: its bracket before any scan,
   // and the mark on each one in the list.
   const gameChangers = useGameChangers(!!deck && deck.format.toLowerCase() === "commander");
@@ -1079,6 +1099,27 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
     setPane("stats");
     requestAnimationFrame(() => document.querySelector(".deck-panes")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
+
+  // The rail's numbers (a wide screen): what you watch while you build. All
+  // of it is worked out from the list on the page, so it follows every add
+  // and cut; only the Score's axes are as of the last scan.
+  const railBuild = (() => {
+    const buckets = cubeBuckets(pool.map((c) => ({ name: c.name, typeLine: c.typeLine ?? null, role: c.role ?? null, quantity: c.quantity, board: c.board })));
+    const of = (id: string) => buckets.find((b) => b.id === id)?.count ?? 0;
+    // The roles are tagged card by card: an untagged list has none to count.
+    const tagged = deckCards.some((c) => c.role === "ramp" || c.role === "draw" || c.role === "removal");
+    if (!deckCards.length) return [];
+    return [
+      { label: "Lands", n: of("lands") },
+      ...(tagged ? [{ label: "Ramp", n: of("ramp") }, { label: "Draw", n: of("draw") }, { label: "Removal", n: of("removal") }] : [{ label: "Spells", n: of("spells") }]),
+    ];
+  })();
+  const railCurve = deckStats(deckCards);
+  const railColours = colourDemand(deckCards, identityPips);
+  const railOwned =
+    canEdit && ownedCopies.size > 0 && deckCount > 0
+      ? { have: deckCards.reduce((n, c) => n + Math.min(c.quantity, ownedCopies.get(c.name.toLowerCase())?.quantity ?? 0), 0), of: deckCount, onOpen: () => setAssembleOpen(true) }
+      : null;
   // What stands in for the commander's card when there is no commander.
   // The same card the home tile and the link preview show (lib/deck-face.ts).
   const faceCard = deck?.commander ? null : deckFace(null, deckCards);
@@ -1312,7 +1353,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
               are the page beside it (the .deck-shell styles). Narrower, the
               rail is the hero it always was, above the panes. */}
           <div className="deck-shell">
-          <aside className="deck-rail">
+          <aside className="deck-rail" ref={railRef}>
           {/* HERO — copy + commander card with progress badge */}
           <div className="id-hero-grid deck-hero">
             <div className="deck-hero-copy">
@@ -1475,18 +1516,23 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
               </div>
             </div>
           </div>
-          {/* The list by kind, each with its count: a jump to its section. */}
-          {railKinds.length > 0 && (
-            <nav className="deck-rail-kinds" aria-label="The deck by kind">
-              {railKinds.map((k) => (
-                <button key={k.t} type="button" onClick={() => jumpToKind(k.t)}>
-                  <i style={{ background: CAT_COLOR[k.t] || "#ccc" }} aria-hidden />
-                  <span>{k.t}</span>
-                  <b>{k.n}</b>
-                </button>
-              ))}
-            </nav>
-          )}
+          {/* The deck's numbers, live: the Score's axes, the curve, the
+              build, colours against lands, the list by kind, what you own. */}
+          <DeckRailNumbers
+            score={deck?.scan?.label ?? null}
+            axes={fullScan?.score.axes ?? null}
+            canScan={canEdit}
+            onOpenStats={openStats}
+            curve={railCurve.curve}
+            avg={railCurve.avgMv}
+            onHoverBar={(i) => setDeckFilter(i === null ? null : { kind: "mv", value: i })}
+            onClickBar={canEdit ? (i) => { setPane("deck"); startDeckReviewOf(deckCards.filter((c) => categoryOf(c.typeLine) !== "Lands" && Math.min(manaValue(c.manaCost), 7) === i)); } : undefined}
+            build={railBuild}
+            colours={railColours}
+            kinds={railKinds}
+            onKind={jumpToKind}
+            owned={railOwned}
+          />
           </aside>
           <div className="deck-body">
 
@@ -1541,7 +1587,7 @@ export default function DeckPage({ params }: { params: Promise<{ id: string }> }
               deckId={deckId}
               target={target}
               commanderFormat={isCommanderFormat}
-              onScanned={(scan) => setDeck((d) => (d ? { ...d, scan } : d))}
+              onScanned={(scan, full) => setDeck((d) => (d ? { ...d, scan, ...(full ? { analysis: JSON.stringify(full) } : {}) } : d))}
               deckCards={deckCards}
               // Both boards. 8x8 and the bracket read the deck board out of
               // this themselves, and a Game Changer you are only CONSIDERING

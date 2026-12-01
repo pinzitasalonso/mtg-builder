@@ -455,6 +455,29 @@ export function landProducedColors(
   }
   return WUBRG.filter((c) => found.has(c));
 }
+/** What a decklist asks of its mana, colour by colour: the spells that need
+    the colour, and the lands that can make it (read from what each land
+    adds). A spell//land card counts on both sides. `order` is the colours
+    with either, W to G; `max` is the biggest number, to scale bars by. */
+export function colourDemand(
+  cards: { typeLine: string | null; oracleText: string | null; colorIdentity: string | null; manaCost: string | null; quantity: number }[],
+  identity: string[]
+): { order: string[]; spell: Record<string, number>; land: Record<string, number>; max: number } {
+  const spell: Record<string, number> = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+  const land: Record<string, number> = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+  const colored = identity.filter((c) => "WUBRG".includes(c));
+  for (const c of cards) {
+    const qty = c.quantity > 0 ? c.quantity : 1;
+    if (categoryOf(c.typeLine) === "Lands") {
+      for (const col of landProducedColors(c.typeLine, c.oracleText, c.colorIdentity, colored)) if (land[col] != null) land[col] += qty;
+    }
+    for (const col of colorsOf(c.manaCost)) if (spell[col] != null) spell[col] += qty;
+  }
+  const order = ["W", "U", "B", "R", "G"].filter((c) => spell[c]! > 0 || land[c]! > 0);
+  const max = Math.max(1, ...order.flatMap((c) => [spell[c]!, land[c]!]));
+  return { order, spell, land, max };
+}
+
 // Category accent colours: the deck's composition matrix and its section
 // heads, and the Assemble sheet's (matches the design).
 export const CAT_COLOR: Record<string, string> = {
