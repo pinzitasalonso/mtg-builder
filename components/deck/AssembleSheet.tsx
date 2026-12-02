@@ -23,7 +23,8 @@ import { ModalShell, ghostBtn, goldBtn } from "./ui";
    It takes the whole screen. The list reads like the deck view: the
    commander first, then the cards by type, A to Z. It can be narrowed to
    what's still to find, what you don't own, or what one of your other decks
-   holds: pick a deck, pull those cards out of its box, tick them all. A
+   holds: pick a deck, pull those cards out of its box, tick them all. Or
+   to what none of your other decks plays: cards that aren't in a box. A
    box at the top finds a card by name: the one in your hand, to tick it.
    The filters are folded away behind a button until they're wanted, so the
    list starts near the top of the screen; a filter that is on shows beside
@@ -48,9 +49,10 @@ interface State {
   owner: boolean;
 }
 
-/** What the list shows: everything, what's left, what you'd have to buy, or
-    what's left that one of your other decks holds ("deck:<publicId>"). */
-type Filter = "all" | "missing" | "owned" | "unowned" | `deck:${string}`;
+/** What the list shows: everything, what's left, what you'd have to buy,
+    what's left that one of your other decks holds ("deck:<publicId>"), or
+    what's left that none of them plays ("free"). */
+type Filter = "all" | "missing" | "owned" | "unowned" | "free" | `deck:${string}`;
 
 /** The colours a card can be filtered by: the five, and "C" for none. */
 const COLOURS = ["W", "U", "B", "R", "G", "C"] as const;
@@ -202,6 +204,9 @@ export default function AssembleSheet({
   const toBuy = missing.filter((c) => have(c) < c.quantity);
   // Still to find, and yours: somewhere in your collection (or in another deck's box).
   const toPull = missing.filter((c) => have(c) >= c.quantity);
+  // Still to find, and in none of your other decklists: not in another deck's
+  // box. (A deck that only has it in its pool doesn't hold the cardboard.)
+  const free = state ? missing.filter((c) => !(state.elsewhere[key(c)] ?? []).some((d) => d.deck > 0)) : [];
   // Still to find, and a card another could stand in for: not the commander, not a basic land.
   const swappable = missing.filter((c) => !isCommander?.(c) && !isBasicLand(c.typeLine));
 
@@ -250,12 +255,13 @@ export default function AssembleSheet({
     if (filter === "missing") return missing;
     if (filter === "owned") return toPull;
     if (filter === "unowned") return toBuy;
+    if (filter === "free") return free;
     if (filter.startsWith("deck:")) {
       const id = filter.slice(5);
       return missing.filter((c) => (state.elsewhere[key(c)] ?? []).some((d) => d.publicId === id));
     }
     return cards;
-    // missing, toPull and toBuy are worked out from cards, state and owned on each render.
+    // missing, toPull, toBuy and free are worked out from cards, state and owned on each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cards, state, owned, filter]);
   // How many of those are of each colour: the numbers on the colour filter.
@@ -420,7 +426,7 @@ export default function AssembleSheet({
                 {!filtersOpen && filtering > 0 && (
                   <div data-testid="assemble-active-filters" style={{ ...chipRow(wide), marginTop: 8 }}>
                     {filter !== "all" && (
-                      <ActiveFilter label={filter === "missing" ? "To find" : filter === "owned" ? "You own" : filter === "unowned" ? "Not owned" : (pickedDeck?.name ?? "Another deck")} onClear={() => setFilter("all")} />
+                      <ActiveFilter label={filter === "missing" ? "To find" : filter === "owned" ? "You own" : filter === "unowned" ? "Not owned" : filter === "free" ? "In no other deck" : (pickedDeck?.name ?? "Another deck")} onClear={() => setFilter("all")} />
                     )}
                     {COLOURS.filter((c) => colours.has(c)).map((c) => (
                       <ActiveFilter key={c} label={COLOUR_NAME[c]} pip={c} onClear={() => toggleColour(c)} />
@@ -466,13 +472,25 @@ export default function AssembleSheet({
                         })}
                       </div>
                     </div>
-                {/* Where the missing cards are: one of your other decks. */}
-                {holdings.length > 0 && (
+                {/* Where the missing cards are: one of your other decks, or
+                    none of them. With no other deck holding any, "none" would
+                    be every card still to find, so the row isn't shown. */}
+                {(holdings.length > 0 || filter === "free") && (
                   <div style={{ marginTop: 12 }}>
                     <div className="id-label" style={{ color: "var(--t3)", fontSize: 11, marginBottom: 6 }}>
-                      Pull from another deck
+                      Your other decks
                     </div>
                     <div role="group" aria-label="In your other decks" style={wrapRow}>
+                      <Chip
+                        on={filter === "free"}
+                        onClick={() => {
+                          setFilter("free");
+                          setNote("");
+                        }}
+                        label="In no other deck"
+                        count={free.length}
+                        title="Still to find, and in none of your other decklists"
+                      />
                       {holdings.map((h) => (
                         <Chip
                           key={h.publicId}
@@ -573,6 +591,8 @@ export default function AssembleSheet({
                           ? "No card of that colour here."
                         : filter === "unowned"
                           ? "You own every card that’s still to find."
+                          : filter === "free"
+                            ? "Every card still to find is in another of your decks."
                           : filter === "owned"
                             ? "Nothing left to pull from your collection."
                             : filter === "missing"
